@@ -1,0 +1,35 @@
+[Unit]
+Description=Lite-Linear
+After=network.target
+
+[Service]
+Type=simple
+User=lite-linear
+Group=lite-linear
+ExecStart=/usr/local/bin/lite-linear serve --config /etc/lite-linear/config.json
+StateDirectory=lite-linear
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=30
+ProtectSystem=strict
+# 安裝前須建立此目錄，擁有者 lite-linear:lite-linear、權限 0700。
+ReadWritePaths=/var/backups/lite-linear
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictSUIDSGID=yes
+# 實測（10,000 票、20,000 留言）峰值 RSS 61 MB（匯出時），約留四倍餘裕。
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createIssueForm} from '../assets/app/create-issue.js';
+import * as detailModule from '../assets/app/issue-detail.js';
+
+test('工時：建立表單忽略 badInput，保留預估值並允許真正清空', async () => {
+ assert.equal(typeof detailModule.issueInputValue, 'function');
+ let payload;
+ const form=createIssueForm({uuid:()=>'time',request:async body=>{payload=body;return {ok:false};}});
+ form.open('WEB');
+ form.fields.estimate_hours='2';
+ const input=target=>{
+   const value=detailModule.issueInputValue(target);
+   if(value!==undefined) form.fields.estimate_hours=value;
+ };
+ input({value:'',validity:{badInput:true}});
+ assert.equal(form.fields.estimate_hours,'2');
+ await form.submit(); assert.equal(payload.estimate_hours,2);
+ input({value:'1.5',validity:{badInput:false}});
+ await form.submit(); assert.equal(payload.estimate_hours,1.5);
+ input({value:'',validity:{badInput:false}});
+ assert.equal(form.fields.estimate_hours,'');
+ await form.submit(); assert.equal('estimate_hours' in payload,false);
+});
+test('工時：建立時將數值字串轉為數字，空白省略且可偵測未儲存變更', async () => {
+ let payload;
+ const form=createIssueForm({uuid:()=>'time',request:async body=>{payload=body;return {ok:false,error:{code:'INVALID_ARGUMENT'}};}});
+ form.open('WEB');
+ assert.equal(form.dirty,false);
+ await form.submit();
+ assert.equal('estimate_hours' in payload,false);
+ form.fields.estimate_hours='1.5';
+ assert.equal(form.dirty,true);
+ await form.submit();
+ assert.equal(payload.estimate_hours,1.5);
+ form.fields.estimate_hours='0';
+ await form.submit(); assert.equal(payload.estimate_hours,0);
+ form.fields.estimate_hours='';
+ assert.equal(form.dirty,false);
+});
+test('AC6 Workspace forms have separate ids while failed retries retain their id', async () => {
+ let seq=0;
+ const bodies=[];
+ const make=()=>createIssueForm({uuid:()=>`uuid-${++seq}`,request:async body=>{
+   bodies.push(body); return {ok:false,error:{code:'NETWORK_ERROR'}};
+ }});
+ const a=make(); a.open('A'); await a.submit();
+ const b=make(); b.open('B'); await b.submit(); await a.submit();
+ assert.notEqual(a.requestID,b.requestID);
+ assert.equal(bodies[0].request_id,bodies[2].request_id);
+ assert.notEqual(bodies[0].request_id,bodies[1].request_id);
+});
+test('AC8 request identity, payload, pending and retained fields', async () => {
+ let seq=0, finish, payload;
+ const form=createIssueForm({uuid:()=>`uuid-${++seq}`,request:async body=>{payload=body;return new Promise(resolve=>finish=resolve);}});
+ form.open('WEB');
+ assert.equal(form.requestID,'uuid-1');
+ assert.equal(form.fields.status,'todo');
+ assert.equal(form.fields.priority,0);
+ Object.assign(form.fields,{title:'測試',description:'原文',priority:'2',label_ids:['7','9']});
+ const before=structuredClone(form.fields);
+ let pending=form.submit();
+ assert.equal(form.pending,true);
+ const {estimate_hours, ...submitted}=before;
+ assert.deepEqual(payload,{...submitted,priority:2,request_id:'uuid-1'});
+ finish({ok:false,error:{code:'DATABASE_BUSY'}});
+ await pending;
+ assert.equal(form.pending,false);
+ assert.deepEqual(form.fields,before);
+ assert.equal(form.requestID,'uuid-1');
+ assert.equal(form.error.code,'DATABASE_BUSY');
+ pending=form.submit();
+ assert.equal(payload.request_id,'uuid-1');
+ finish({ok:true,status:200});
+ await pending;
+ assert.equal(form.isOpen,false);
+ form.open();
+ assert.equal(form.requestID,'uuid-2');
+ assert.equal(form.fields.project_key,'');
+ assert.equal(form.fields.description,'');
+ pending=form.submit();
+ assert.equal('description' in payload,false);
+ assert.deepEqual(payload.label_ids,[]);
+ finish({ok:true,status:201}); await pending;
+ form.open(); form.cancel(); form.open();
+ assert.equal(form.requestID,'uuid-4');
+});

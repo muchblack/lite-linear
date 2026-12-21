@@ -1,0 +1,17 @@
+# Binaries & build artifacts
+/lite-linear
+*.exe
+*.test
+
+# SQLite local files
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.herdr/
+.herdr-dev/
+*:Zone.Identifier

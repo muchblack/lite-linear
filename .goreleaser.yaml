@@ -1,0 +1,25 @@
+version: 2
+
+builds:
+  - main: ./cmd/lite-linear
+    binary: lite-linear
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+      - deploy/*
+      - docs/*
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github

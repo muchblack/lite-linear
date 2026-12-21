@@ -1,0 +1,3 @@
+ALTER TABLE issues ADD COLUMN tokens_claude INTEGER;
+ALTER TABLE issues ADD COLUMN tokens_codex INTEGER;
+ALTER TABLE issues ADD COLUMN tokens_agy INTEGER;

@@ -1,0 +1,8 @@
+{
+  "listen": "127.0.0.1:8080",
+  "public_origin": "https://lite-linear.example.com",
+  "database_path": "/var/lib/lite-linear/data.db",
+  "password_hash": "<貼上 lite-linear password-hash 產生的 bcrypt 雜湊>",
+  "api_tokens": [],
+  "backup_dir": "/var/backups/lite-linear"
+}

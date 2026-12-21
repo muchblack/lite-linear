@@ -1,0 +1,22 @@
+// Node 22 resolves an explicit test directory through its index module.
+import './api.test.js';
+import './projects.test.js';
+import './routes.test.js';
+import './documents.test.js';
+import './issues.test.js';
+import './create-issue.test.js';
+import './issue-detail.test.js';
+import './create-label.test.js';
+import './markdown.test.js';
+import './board.test.js';
+import './status-menu.test.js';
+import './search.test.js';
+import './shortcuts.test.js';
+import './layers.test.js';
+import './errors.test.js';
+import './poller.test.js';
+import './list-poll.test.js';
+import './detail-poll.test.js';
+import './workspace-guard.test.js';
+import './request-scope.test.js';
+import './style.test.js';
