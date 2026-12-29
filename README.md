@@ -18,6 +18,7 @@
 - **Workspace／專案／票券**：多個互相隔離的 Workspace（例如個人與公司），票號如 `WEB-12`；專案 key 改名後舊票號仍可查詢。
 - **票券**：狀態（backlog、todo、in_progress、paused、done、canceled）、優先度、標籤、父子票、blocks／relates 關聯、留言、預估與實際工時、起訖日（換狀態自動填）、各 Agent 的 token 用量。
 - **專案文件**：Markdown 文件，保留每次修改的版本。
+- **專案公開唯讀**：可指定專案讓訪客免登入查看未封存票券與留言，開關與檢查步驟見[公開瀏覽](docs/operations.md#公開瀏覽)。
 - **網頁介面**：列表與看板（可拖曳換狀態）、全文搜尋（中文可用）、深色模式、鍵盤快捷鍵。前端用 Preact + htm，免打包，全部嵌在執行檔裡。
 - **MCP Server**：11 個工具（`list_issues`、`save_issue`、`save_comment`、`save_document`…），支援 Bearer Token 與 OAuth（ChatGPT 連接器）。
 - **維運**：內建排程備份與 `backup verify`、從 Linear 匯入、SIGTERM 正常關機、systemd 沙箱化範本。
