@@ -9,11 +9,11 @@ export function issueTimeValue(field, value) {
   return field.endsWith('_hours') || field.startsWith('tokens_') ? Number(value) : value;
 }
 
-export function createDetail({ workspace, ref, request }) {
+export function createDetail({ workspace, ref, request, readOnly = false }) {
   const base = `/api/workspaces/${encodeURIComponent(workspace)}`;
   const path = `${base}/issues/${encodeURIComponent(ref)}`;
   return {
-    issue: null, draft: null, attempt: {}, pending: false, error: null, conflict: false,
+    readOnly, issue: null, draft: null, attempt: {}, pending: false, error: null, conflict: false,
     comments: createList(), activity: createList(), activityLoaded: false, pagePending: null,
     remoteUpdated: false, sequence: 0,
     accept(issue) {
@@ -34,7 +34,7 @@ export function createDetail({ workspace, ref, request }) {
       const activityLoaded = this.activityLoaded;
       this.accept(issue);
       this.comments.accept(comments);
-      if (activityLoaded) {
+      if (!readOnly && activityLoaded) {
         this.activityLoaded = true;
         this.activity.accept(activity);
         const result = await this.send(`${path}/activity`);
@@ -52,7 +52,7 @@ export function createDetail({ workspace, ref, request }) {
         if (result.data.version !== this.issue.version) this.remoteUpdated = true;
       } else await this.refresh(result.data, sequence);
     },
-    edit() { this.draft = { title: this.issue.title, description: this.issue.description }; },
+    edit() { if (!readOnly) this.draft = { title: this.issue.title, description: this.issue.description }; },
     cancel() { if (!this.pending) this.draft = null; },
     async send(url, options) {
       try { return await request(url, options); }
@@ -75,7 +75,7 @@ export function createDetail({ workspace, ref, request }) {
       return result;
     },
     async patch(fields) {
-      if (this.pending || !Object.keys(fields).length) return;
+      if (readOnly || this.pending || !Object.keys(fields).length) return;
       this.sequence++;
       this.pending = true;
       this.error = null;
@@ -92,7 +92,7 @@ export function createDetail({ workspace, ref, request }) {
       return result;
     },
     async saveText() {
-      if (!this.draft) return;
+      if (readOnly || !this.draft) return;
       const fields = {};
       for (const key of ['title', 'description']) {
         if (this.draft[key] !== this.issue[key]) fields[key] = this.draft[key];
@@ -110,7 +110,7 @@ export function createDetail({ workspace, ref, request }) {
       return result;
     },
     async mutate(url, method, body) {
-      if (this.pending) return;
+      if (readOnly || this.pending) return;
       this.sequence++;
       this.pending = true;
       this.error = null;
@@ -138,7 +138,7 @@ export function createDetail({ workspace, ref, request }) {
       return result;
     },
     async more(kind) {
-      if (this.pagePending || this.pending) return;
+      if ((readOnly && kind !== 'comments') || this.pagePending || this.pending) return;
       this.sequence++;
       const list = this[kind];
       const generation = list.generation;

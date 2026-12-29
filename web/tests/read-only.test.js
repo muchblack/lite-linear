@@ -4,6 +4,47 @@ import * as apiModule from '../assets/app/api.js';
 import * as routes from '../assets/app/routes.js';
 import { shortcut } from '../assets/app/shortcuts.js';
 import { createStatusMenu } from '../assets/app/status-menu.js';
+import { createDetail } from '../assets/app/issue-detail.js';
+
+test('唯讀詳情直接呼叫方法也不寫入或讀取歷程', async () => {
+  const calls=[];
+  const d=createDetail({workspace:'work',ref:'ABC-2',readOnly:true,request:async(path,options)=>{
+    calls.push([path,options]); return {ok:true,data:{id:'12',title:'公開',description:'內容',version:1,comments:[]}};
+  }});
+  d.accept({id:'12',title:'公開',description:'內容',version:1,comments:[]});
+  d.edit();
+  assert.equal(d.draft,null);
+  d.draft={title:'修改',description:'內容'};
+  await d.patch({status:'done'});
+  await d.saveText();
+  await d.mutate('/api/anything','POST',{});
+  await d.relation('blocks','13');
+  await d.comment('修改');
+  await d.more('activity');
+  d.activityLoaded=true;
+  await d.refresh(d.issue);
+  assert.deepEqual(calls,[]);
+});
+
+test('唯讀詳情載入、輪詢及更多留言只使用允許的 GET，保留已載入留言', async () => {
+  const calls=[];
+  const issue={id:'12',title:'公開',description:'內容',version:1,comments:[{id:'1',body:'first'}],comments_next_cursor:'page2'};
+  const d=createDetail({workspace:'work',ref:'ABC-2',readOnly:true,request:async(path,options)=>{
+    calls.push([path,options]);
+    return path.includes('/comments?') ? {ok:true,data:[{id:'2',body:'second'}],next_cursor:null} : {ok:true,data:issue};
+  }});
+  await d.reload();
+  await d.more('comments');
+  await d.poll();
+  assert.deepEqual(calls.map(([path])=>path),[
+    '/api/workspaces/work/issues/ABC-2',
+    '/api/workspaces/work/issues/ABC-2/comments?cursor=page2',
+    '/api/workspaces/work/issues/ABC-2'
+  ]);
+  assert.ok(calls.every(([,options])=>!options?.method || options.method==='GET'));
+  assert.deepEqual(d.comments.rows.map(c=>c.id),['1','2']);
+  assert.equal(d.comments.hasMore,false);
+});
 
 test('唯讀登入連結跟隨目前 SPA 路徑與查詢', () => {
   assert.equal(typeof apiModule.loginPath, 'function');

@@ -92,8 +92,8 @@ func TestProjectPublicAuthGuard(t *testing.T) {
 	if _, err := f.db.Exec(`UPDATE projects SET public=1`); err != nil {
 		t.Fatal(err)
 	}
-	// 四個列表已開放訪客；細節、文件與所有寫入仍需認證。
-	for _, path := range []string{"/api/workspaces/work/issues/ABC-1", "/api/workspaces/work/issues/ABC-1/comments", "/api/workspaces/work/issues/ABC-1/activity", "/api/workspaces/work/documents", "/api/workspaces/work/export", "/api/me", "/mcp"} {
+	// 訪客可讀列表、票券與留言；歷程、文件與所有寫入仍需認證。
+	for _, path := range []string{"/api/workspaces/work/issues/ABC-1/activity", "/api/workspaces/work/documents", "/api/workspaces/work/export", "/api/me", "/mcp"} {
 		expect(t, f.request("GET", path, "", "", "", "", "", nil), 401, "UNAUTHENTICATED")
 	}
 	expect(t, f.request("PATCH", "/api/workspaces/work/projects/ABC", `{"public":false}`, "", "", "", "", nil), 401, "UNAUTHENTICATED")

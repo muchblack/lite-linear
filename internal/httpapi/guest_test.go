@@ -361,7 +361,7 @@ func TestGuestDefaultDeny(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"GET /api/workspaces": true, "GET /api/workspaces/{workspace_key}/projects": true, "GET /api/workspaces/{workspace_key}/labels": true, "GET /api/workspaces/{workspace_key}/issues": true}
+	allowed := map[string]bool{"GET /api/workspaces": true, "GET /api/workspaces/{workspace_key}/projects": true, "GET /api/workspaces/{workspace_key}/labels": true, "GET /api/workspaces/{workspace_key}/issues": true, "GET /api/workspaces/{workspace_key}/issues/{ref}": true, "GET /api/workspaces/{workspace_key}/issues/{ref}/comments": true}
 	public := map[string]bool{"GET /.well-known/oauth-protected-resource": true, "GET /.well-known/oauth-authorization-server": true, "GET /authorize": true, "POST /authorize": true, "POST /token": true, "GET /{$}": true, "GET /login": true, "GET /w/{rest...}": true, "GET /assets/{path...}": true, "HEAD /assets/{path...}": true, "GET /healthz": true, "POST /auth/login": true, "POST /auth/logout": true}
 	paths := [][2]string{{"GET", "/api/unknown"}, {"GET", "/api//workspaces"}, {"GET", "/api/workspaces/"}}
 	registered := 0
