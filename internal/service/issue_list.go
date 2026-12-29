@@ -162,7 +162,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		args = append(args, *c.Priority, c.ID)
 	}
 	args = append(args, in.Limit+1)
-	rows, err := s.db.QueryContext(ctx, issueListSelect(ctx)+where+" ORDER BY i.priority ASC,i.id ASC LIMIT ?", args...)
+	rows, err := s.db.QueryContext(ctx, issueSelectFor(ctx)+where+" ORDER BY i.priority ASC,i.id ASC LIMIT ?", args...)
 	if err != nil {
 		return nil, nil, err
 	}

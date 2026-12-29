@@ -62,7 +62,7 @@ func unavailable(ctx context.Context) error {
 // Unavailable 讓 HTTP 層沿用服務的資源不可用判斷，不必自行檢查訪客身份。
 func Unavailable(ctx context.Context) error { return unavailable(ctx) }
 
-func issueListSelect(ctx context.Context) string {
+func issueSelectFor(ctx context.Context) string {
 	if !guest(ctx) {
 		return issueSelect
 	}
