@@ -72,6 +72,7 @@ type server struct {
 type identity struct {
 	actor  string
 	bearer bool
+	guest  bool
 }
 type identityKey struct{}
 
@@ -141,7 +142,7 @@ func New(db *sql.DB, options Options) http.Handler {
 	mux.HandleFunc("POST /api/workspaces/{workspace_key}/issues/{ref}/comments", s.createComment)
 	mux.HandleFunc("GET /api/workspaces/{workspace_key}/issues/{ref}/comments", s.listComments)
 	mux.HandleFunc("GET /api/workspaces/{workspace_key}/issues/{ref}/activity", s.listActivity)
-	return s.checkHost(s.authenticate(s.checkOrigin(exactRoutes(mux))))
+	return s.checkHost(s.authenticate(mux, s.checkOrigin(exactRoutes(mux))))
 }
 
 func authRoute(r *http.Request) bool {
@@ -163,6 +164,11 @@ func publicRoute(r *http.Request) bool {
 func (s *server) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !healthRoute(r) && !sameHost(r.Host, s.allowedHost) {
+			// Host 檢查在認證之前；訪客遭拒的 API 回應也不可被快取。
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				id, _, _ := s.identify(r)
+				guestHeaders(w, r, id)
+			}
 			failure(w, 403, "ORIGIN_REJECTED")
 			return
 		}
@@ -170,25 +176,32 @@ func (s *server) checkHost(next http.Handler) http.Handler {
 	})
 }
 
-func (s *server) authenticate(next http.Handler) http.Handler {
+func (s *server) authenticate(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if publicRoute(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		id, valid, err := s.identify(r)
+		guestHeaders(w, r, id)
 		if err != nil {
 			serverError(w, s.logger, err)
 			return
 		}
-		if !valid || r.URL.Path == "/mcp" && !id.bearer {
+		_, pattern := mux.Handler(r)
+		if !valid || id.guest && !guestRoute(r, pattern) || r.URL.Path == "/mcp" && !id.bearer {
 			if r.URL.Path == "/mcp" {
 				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.config.PublicOrigin+`/.well-known/oauth-protected-resource"`)
 			}
 			failure(w, 401, "UNAUTHENTICATED")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+		ctx := context.WithValue(r.Context(), identityKey{}, id)
+		// 範圍由認證層注入，handler 不需自行選擇，避免漏套訪客條件。
+		if id.guest {
+			ctx = service.GuestContext(ctx)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -221,10 +234,10 @@ func (s *server) identify(r *http.Request) (identity, bool, error) {
 		return identity{actor: "mcp:oauth:" + name, bearer: true}, err == nil, err
 	}
 	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		return identity{}, false, nil
+	if err != nil || !s.sessions.Valid(cookie.Value, s.now()) {
+		return identity{guest: true}, true, nil
 	}
-	return identity{actor: "user"}, s.sessions.Valid(cookie.Value, s.now()), nil
+	return identity{actor: "user"}, true, nil
 }
 
 func (s *server) checkOrigin(next http.Handler) http.Handler {
@@ -306,6 +319,11 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 		serverError(w, s.logger, err)
 		return
 	}
+	readOnly := r.Context().Value(identityKey{}).(identity).guest
+	if readOnly && len(workspaces) == 0 {
+		failure(w, 401, "UNAUTHENTICATED")
+		return
+	}
 	data := make([]workspaceJSON, 0, len(workspaces))
 	for _, workspace := range workspaces {
 		data = append(data, workspaceData(workspace))
@@ -313,7 +331,8 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 200, struct {
 		Data       []workspaceJSON `json:"data"`
 		NextCursor any             `json:"next_cursor"`
-	}{Data: data})
+		ReadOnly   bool            `json:"read_only"`
+	}{Data: data, ReadOnly: readOnly})
 }
 
 func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) {

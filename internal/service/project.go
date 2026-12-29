@@ -27,9 +27,9 @@ func workspaceID(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, key string) (int64, error) {
 	var id int64
-	err := q.QueryRowContext(ctx, "SELECT id FROM workspaces WHERE key = ?", key).Scan(&id)
+	err := q.QueryRowContext(ctx, "SELECT id FROM workspaces w WHERE key = ?"+guestWorkspace(ctx, "w"), key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
+		return 0, unavailable(ctx)
 	}
 	return id, err
 }
@@ -38,13 +38,13 @@ func projectIDByKey(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, workspaceID int64, key string) (int64, error) {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM (
+	err := q.QueryRowContext(ctx, `SELECT candidate.id FROM (
 		SELECT id,0 AS rank FROM projects WHERE workspace_id=? AND key=?
 		UNION ALL
 		SELECT project_id,1 FROM project_key_aliases WHERE workspace_id=? AND key=?
-	) ORDER BY rank LIMIT 1`, workspaceID, key, workspaceID, key).Scan(&id)
+	) candidate JOIN projects gp ON gp.id=candidate.id WHERE 1=1`+guestProject(ctx, "gp")+` ORDER BY rank LIMIT 1`, workspaceID, key, workspaceID, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
+		return 0, unavailable(ctx)
 	}
 	return id, err
 }
@@ -238,7 +238,7 @@ func (s *Service) ListProjects(ctx context.Context, workspace string) ([]Project
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at,name_zh,public FROM projects WHERE workspace_id = ? ORDER BY key", id)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at,name_zh,public FROM projects p WHERE workspace_id = ?"+guestProject(ctx, "p")+" ORDER BY key", id)
 	if err != nil {
 		return nil, err
 	}

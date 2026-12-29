@@ -1,8 +1,8 @@
 import { h, render, createContext } from 'preact';
 import { useState, useEffect, useMemo, useLayoutEffect, useRef, useContext } from 'preact/hooks';
 import htm from 'htm';
-import { createAPI, safeNext, loginError } from './api.js';
-import { parseRoute, workspacePath, issuePath, chooseWorkspace } from './routes.js';
+import { createAPI, safeNext, loginError, loginPath } from './api.js';
+import { parseRoute, workspacePath, issuePath, chooseWorkspace, readOnlyRedirect } from './routes.js';
 import { createList, issueQuery, statuses, priorities, boardColumns, activityValue } from './issues.js';
 import { createIssueForm } from './create-issue.js';
 import { projectLabel, projectBody, projectEditBody, projectEditChanged, replaceProject, projectKeyError } from './projects.js';
@@ -788,14 +788,14 @@ function DocumentList({ workspace, project, layers }) {
   </section>`;
 }
 
-function IssueList({ workspace, project, labels, revision, layers, actions }) {
+function IssueList({ workspace, project, labels, revision, layers, actions, readOnly }) {
   const request = useContext(RequestContext);
   const [filters, setFilters] = useState({
     status: '', priority: '', label: '', include_archived: false
   });
   const list = useMemo(() => createList(), []);
   const [view, setView] = useState('List'), [reload, setReload] = useState(0);
-  const menu = useMemo(() => createStatusMenu({ workspace, list, request }), [workspace, list]);
+  const menu = useMemo(() => createStatusMenu({ workspace, list, request, readOnly }), [workspace, list, readOnly]);
   const [, redraw] = useState(0),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(null);
@@ -896,13 +896,13 @@ function IssueList({ workspace, project, labels, revision, layers, actions }) {
             ${labels.map(l => html`<option value=${l.name}>${l.name}</option>`)}
           </select>
         </label>
-        <label class="check">
+        ${!readOnly && html`<label class="check">
           <input
             type="checkbox" checked=${filters.include_archived}
             onChange=${filter('include_archived')}
           />
           顯示已封存
-        </label>
+        </label>`}
       </div>
       <div class="segmented" aria-label="票券檢視">
         ${['List', 'Board'].map(name => html`<button aria-pressed=${view === name}
@@ -918,7 +918,7 @@ function IssueList({ workspace, project, labels, revision, layers, actions }) {
           onDrop=${e => { e.preventDefault(); drop(column.key); }}>
           <h3><span class=${`badge status status-${column.key}`}>${column.label}</span><code>${column.rows.length}</code></h3>
           ${column.rows.map(issue => html`<div class=${`panel board-card ${issue.status === 'canceled' ? 'canceled' : ''}`} data-issue-id=${issue.id} key=${issue.id}
-            draggable=${!menu.pending}
+            draggable=${!readOnly && !menu.pending}
             onDragStart=${e => { dragged.current = issue.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', issue.identifier); }}
             onDragEnd=${() => { dragged.current = null; setDropKey(null); }}>
             <${IssueLink} workspace=${workspace} issue=${issue} />
@@ -926,14 +926,14 @@ function IssueList({ workspace, project, labels, revision, layers, actions }) {
             ${issue.labels.map(label => html`<span class="tag" key=${label.id}>${label.name}</span>`)}
             ${issue.archived_at && html`<span class="tag">已封存</span>`}
             </div>
-            <button onClick=${() => openStatus(issue)}>變更狀態</button>
+            ${!readOnly && html`<button onClick=${() => openStatus(issue)}>變更狀態</button>`}
           </div>`)}
           ${!column.rows.length && html`<p>沒有票券</p>`}
         </section>`)}
       </div>` : html`<div class="tablewrap" aria-busy=${loading}>
         <table>
           <thead>
-            <tr><th>票號</th><th>標題</th><th>狀態</th><th>優先級</th><th>標籤</th><th>操作</th></tr>
+            <tr><th>票號</th><th>標題</th><th>狀態</th><th>優先級</th><th>標籤</th>${!readOnly && html`<th>操作</th>`}</tr>
           </thead>
           <tbody>
             ${list.rows.map(issue => html`
@@ -950,7 +950,7 @@ function IssueList({ workspace, project, labels, revision, layers, actions }) {
                     <span class="tag" key=${label.id}>${label.name}</span>
                   `)}
                 </td>
-                <td><button onClick=${() => openStatus(issue)}>變更狀態</button></td>
+                ${!readOnly && html`<td><button onClick=${() => openStatus(issue)}>變更狀態</button></td>`}
               </tr>
             `)}
           </tbody>
@@ -1024,7 +1024,7 @@ function ProjectEditDialog({ workspace, project, layers, onClose, onUpdated }) {
   <//>`;
 }
 
-function Workspace({ workspace, workspaces, project = '', reference, tab, document: documentID, onWorkspaceCreated }) {
+function Workspace({ workspace, workspaces, project = '', reference, tab, document: documentID, onWorkspaceCreated, readOnly, currentPath }) {
   const scope = useMemo(() => createRequestScope({request:api}), []);
   const request = scope.request;
   useLayoutEffect(() => () => scope.abort(), [scope]);
@@ -1043,10 +1043,10 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
   const canLeave = target => guardWorkspace({current:workspace.key,target,
     createDirty:layers.dirty(),detail:actions.detail,comment:actions.detail?.commentDraft,
     confirm:confirmDiscard});
-  actions.create = () => { if (projects) setNewIssue(true); };
+  actions.create = () => { if (!readOnly && projects) setNewIssue(true); };
   useLayoutEffect(() => {
     const keydown = event => {
-      const action = shortcut(event);
+      const action = shortcut(event, readOnly);
       if (!action) return;
       if (action === 'escape') { event.preventDefault(); layers.escape(); }
       else if (action === 'search') {
@@ -1060,7 +1060,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [layers, actions]);
+  }, [layers, actions, readOnly]);
 
   async function load() {
     const [p, l] = await Promise.all([
@@ -1092,6 +1092,9 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
 
   const currentProject = project && projects?.find(p => p.key === project);
   const unknown = projects && project && !projects.some(p => p.key === project);
+  useEffect(() => {
+    if (readOnlyRedirect(readOnly, { workspace: workspace.key, project }, workspaces, projects)) window.location.assign(loginPath(location));
+  }, [readOnly, project, projects, currentPath]);
   return html`
     <${RequestContext.Provider} value=${request}>
     <header>
@@ -1113,7 +1116,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
             ${workspaces.map(w => html`<option value=${w.key}>${w.name} (${w.key})</option>`)}
           </select>
         </label>
-        <button onClick=${() => { if (canLeave()) setNewWorkspace(true); }}>建立 Workspace</button>
+        ${!readOnly && html`<button onClick=${() => { if (canLeave()) setNewWorkspace(true); }}>建立 Workspace</button>`}
         <label>
           專案
           <select
@@ -1124,11 +1127,12 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
             ${(projects || []).map(p => html`<option value=${p.key}>${projectLabel(p)}</option>`)}
           </select>
         </label>
-        <button onClick=${() => setNewProject(true)}>建立專案</button>
+        ${!readOnly && html`<button onClick=${() => setNewProject(true)}>建立專案</button>`}
         <button class="search-trigger" onClick=${() => setSearchOpen(true)}>搜尋 <kbd>⌘ / Ctrl K</kbd></button>
-        <button class="primary" disabled=${newIssue || !projects}
+        ${!readOnly && html`<button class="primary" disabled=${newIssue || !projects}
           onClick=${() => setNewIssue(true)}>建立票券</button>
-        <button class="logout" disabled=${loggingOut} onClick=${logout}>登出</button>
+        <button class="logout" disabled=${loggingOut} onClick=${logout}>登出</button>`}
+        ${readOnly && html`<span class="badge">唯讀瀏覽</span><a href=${loginPath(location)}>登入</a>`}
       </nav>
     </header>
     <main>
@@ -1141,7 +1145,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
         : projects === null
         ? !error && html`<p role="status">載入中…</p>`
         : unknown
-          ? html`
+          ? !readOnly && html`
             <p role="alert">找不到專案 ${project}</p>
             <a
               href=${workspacePath(workspace.key)}
@@ -1156,25 +1160,25 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
               <div>
                 <h2>${project ? projectLabel(currentProject) : '全部票券'}
                   ${project && currentProject.public && html`<span class="badge">公開</span>`}</h2>
-                ${project && html`<button onClick=${() => setEditingProject(currentProject)}>編輯專案</button>`}
+                ${!readOnly && project && html`<button onClick=${() => setEditingProject(currentProject)}>編輯專案</button>`}
                 ${!project && html`<span class="muted">跨專案檢視</span>`}
               </div>
-              ${tab !== 'documents' && html`<${LabelForm} workspace=${workspace.key} onCreated=${label => setLabels([...labels,label])} />`}
+              ${!readOnly && tab !== 'documents' && html`<${LabelForm} workspace=${workspace.key} onCreated=${label => setLabels([...labels,label])} />`}
             </div>
             ${project && html`<nav class="project-tabs" aria-label="專案內容">
               <a href=${workspacePath(workspace.key, project)} aria-current=${tab !== 'documents' ? 'page' : undefined}
                 onClick=${e => { e.preventDefault(); navigate(workspacePath(workspace.key, project)); }}>票券</a>
-              <a href=${documentsPath(workspace.key, project)} aria-current=${tab === 'documents' ? 'page' : undefined}
-                onClick=${e => { e.preventDefault(); navigate(documentsPath(workspace.key, project)); }}>文件</a>
+              ${!readOnly && html`<a href=${documentsPath(workspace.key, project)} aria-current=${tab === 'documents' ? 'page' : undefined}
+                onClick=${e => { e.preventDefault(); navigate(documentsPath(workspace.key, project)); }}>文件</a>`}
             </nav>`}
             ${tab === 'documents' ? html`<${DocumentList} key=${project} workspace=${workspace.key} project=${project} layers=${layers} />`
             : html`<${IssueList}
               workspace=${workspace.key} project=${project}
-              labels=${labels} revision=${revision} layers=${layers} actions=${actions}
+              labels=${labels} revision=${revision} layers=${layers} actions=${actions} readOnly=${readOnly}
             />`}
           `}
     </main>
-    <footer class="app-footer"><span>LITE LINEAR</span><span><kbd>⌘ / Ctrl K</kbd> 搜尋 <kbd>c</kbd> 建立票券 <kbd>s</kbd> 變更狀態 <kbd>Esc</kbd> 關閉</span></footer>
+    <footer class="app-footer"><span>LITE LINEAR</span><span><kbd>⌘ / Ctrl K</kbd> 搜尋 ${!readOnly && html`<kbd>c</kbd> 建立票券 <kbd>s</kbd> 變更狀態 `}<kbd>Esc</kbd> 關閉</span></footer>
     ${newWorkspace && html`<${ResourceForm} kind="Workspace" resource=${workspaceResource}
       layers=${layers} onClose=${() => setNewWorkspace(false)}
       onCreated=${w => { setNewWorkspace(false); onWorkspaceCreated(w); }} />`}
@@ -1211,13 +1215,14 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
 }
 
 function App() {
-  const [path, setPath] = useState(location.pathname),
+  const [path, setPath] = useState(location.pathname + location.search),
     [workspaces, setWorkspaces] = useState(null),
+    [readOnly, setReadOnly] = useState(false),
     [error, setError] = useState(null);
-  const route = parseRoute(path);
+  const route = parseRoute(path.split('?')[0]);
 
   useEffect(() => {
-    const pop = () => setPath(location.pathname);
+    const pop = () => setPath(location.pathname + location.search);
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
@@ -1225,6 +1230,7 @@ function App() {
   async function load() {
     const result = await api('/api/workspaces');
     if (result.ok) {
+      setReadOnly(result.read_only === true);
       setWorkspaces(result.data);
       setError(null);
     } else setError(result.error);
@@ -1240,6 +1246,10 @@ function App() {
       navigate(workspacePath(chosen.key), true);
     }
   }, [path, workspaces]);
+
+  useEffect(() => {
+    if (workspaces && readOnlyRedirect(readOnly, route, workspaces)) window.location.assign(loginPath(location));
+  }, [path, workspaces, readOnly]);
 
   if (route.type === 'login') return html`<${Login} />`;
   if (route.type === 'not-found') {
@@ -1277,6 +1287,7 @@ function App() {
   const workspace = workspaces.find(w => w.key === route.workspace);
   if (route.type === 'home') return html`<main>載入中…</main>`;
   if (!workspace) {
+    if (readOnly) return html`<main>載入中…</main>`;
     return html`
       <main>
         <h1>找不到 Workspace</h1>
@@ -1296,7 +1307,7 @@ function App() {
   }
   return html`
     <${Workspace}
-      key=${workspace.key} workspace=${workspace} workspaces=${workspaces}
+      key=${workspace.key} workspace=${workspace} workspaces=${workspaces} readOnly=${readOnly} currentPath=${path}
       project=${route.project} reference=${route.ref} tab=${route.tab} document=${route.document} onWorkspaceCreated=${workspaceCreated}
     />
   `;

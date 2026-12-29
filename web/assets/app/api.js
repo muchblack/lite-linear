@@ -13,7 +13,12 @@ export function loginError(error) {
   return '登入失敗，請稍後重試';
 }
 
+export function loginPath(location) {
+  return '/login?next=' + encodeURIComponent(location.pathname + location.search);
+}
+
 export function createAPI({ fetch, location, navigate } = {}) {
+  let readOnly;
   return async (path, options = {}) => {
     let response;
     try {
@@ -36,9 +41,14 @@ export function createAPI({ fetch, location, navigate } = {}) {
       } catch {}
     }
     if (options.signal?.aborted) return { ok: false, aborted: true };
+    if (path.startsWith('/api/') && readOnly === false && response.headers.get('X-Read-Only') === 'true') {
+      navigate(loginPath(location));
+      return { ok: false, error: { status: 401, code: 'UNAUTHENTICATED', message: '請重新登入' } };
+    }
+    if (path === '/api/workspaces' && response.ok && typeof body?.read_only === 'boolean') readOnly = body.read_only;
     if (response.ok) return { ok: true, status: response.status, ...body };
     if (response.status === 401 && path.startsWith('/api/')) {
-      navigate('/login?next=' + encodeURIComponent(location.pathname + location.search));
+      navigate(loginPath(location));
     }
     return {
       ok: false,

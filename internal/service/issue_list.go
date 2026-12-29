@@ -86,6 +86,9 @@ func searchClause(terms []string, alias, bodyColumn, ftsTable string) (string, [
 }
 
 func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssuesInput) ([]Issue, *string, error) {
+	if guest(ctx) {
+		in.IncludeArchived = false
+	}
 	terms, err := searchTerms(in.Query)
 	if err != nil {
 		return nil, nil, err
@@ -102,6 +105,9 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		return nil, nil, err
 	}
 	digest := searchFilterDigest(terms, in.ProjectKey, in.Status, in.Priority, in.Label, in.IncludeArchived)
+	if guest(ctx) {
+		digest = searchFilterDigest(terms, in.ProjectKey, in.Status, in.Priority, in.Label, in.IncludeArchived, "guest")
+	}
 	var c issueCursor
 	if in.Cursor != nil {
 		data, err := base64.RawURLEncoding.DecodeString(*in.Cursor)
@@ -112,7 +118,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 	c.Version = 1
 	c.Workspace = wid
 	c.Filter = digest
-	where := " WHERE p.workspace_id=?"
+	where := " WHERE p.workspace_id=?" + guestIssue(ctx, "i", "p")
 	args := []any{wid}
 	if in.ProjectKey != "" {
 		id, err := projectIDByKey(ctx, s.db, wid, in.ProjectKey)
@@ -132,9 +138,9 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 	}
 	if in.Label != "" {
 		var id int64
-		err = s.db.QueryRowContext(ctx, "SELECT id FROM labels WHERE workspace_id=? AND name=?", wid, in.Label).Scan(&id)
+		err = s.db.QueryRowContext(ctx, "SELECT id FROM labels l WHERE workspace_id=? AND name=?"+guestLabel(ctx, "l"), wid, in.Label).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, ErrNotFound
+			return nil, nil, unavailable(ctx)
 		}
 		if err != nil {
 			return nil, nil, err
@@ -142,7 +148,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		where += " AND EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id=i.id AND il.label_id=?)"
 		args = append(args, id)
 	}
-	if !in.IncludeArchived {
+	if !guest(ctx) && !in.IncludeArchived {
 		where += " AND i.archived_at IS NULL"
 	}
 	if len(terms) > 0 {
@@ -155,7 +161,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		args = append(args, *c.Priority, c.ID)
 	}
 	args = append(args, in.Limit+1)
-	rows, err := s.db.QueryContext(ctx, issueSelect+where+" ORDER BY i.priority ASC,i.id ASC LIMIT ?", args...)
+	rows, err := s.db.QueryContext(ctx, issueListSelect(ctx)+where+" ORDER BY i.priority ASC,i.id ASC LIMIT ?", args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -197,7 +203,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		byID[issues[n].ID] = &issues[n]
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(issues)), ",")
-	rows, err = s.db.QueryContext(ctx, `SELECT il.issue_id,l.id,l.workspace_id,l.name,l.color FROM issue_labels il JOIN labels l ON l.id=il.label_id WHERE il.issue_id IN (`+placeholders+`) ORDER BY il.issue_id,l.name`, labelArgs...)
+	rows, err = s.db.QueryContext(ctx, `SELECT il.issue_id,l.id,l.workspace_id,l.name,l.color FROM issue_labels il JOIN labels l ON l.id=il.label_id JOIN issues i ON i.id=il.issue_id JOIN projects p ON p.id=i.project_id WHERE il.issue_id IN (`+placeholders+`)`+guestIssue(ctx, "i", "p")+` ORDER BY il.issue_id,l.name`, labelArgs...)
 	if err != nil {
 		return nil, nil, err
 	}

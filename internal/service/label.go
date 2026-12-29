@@ -54,7 +54,7 @@ func (s *Service) ListLabels(ctx context.Context, workspace string) ([]Label, er
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name,color FROM labels WHERE workspace_id = ? ORDER BY name", id)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,color FROM labels l WHERE workspace_id = ?"+guestLabel(ctx, "l")+" ORDER BY name", id)
 	if err != nil {
 		return nil, err
 	}

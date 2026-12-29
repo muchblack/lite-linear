@@ -68,7 +68,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, actor, key, name string) 
 }
 
 func (s *Service) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at FROM workspaces ORDER BY key")
+	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at FROM workspaces w WHERE 1=1"+guestWorkspace(ctx, "w")+" ORDER BY key")
 	if err != nil {
 		return nil, err
 	}

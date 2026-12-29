@@ -65,6 +65,7 @@ func webAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func webPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex")
 	data, _ := web.FS.ReadFile("index.html")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
