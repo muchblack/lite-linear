@@ -997,17 +997,23 @@ function ProjectEditDialog({ workspace, project, layers, onClose, onUpdated }) {
       else setError(result.error);
     }}>
       <fieldset disabled=${pending} class="formgrid">
-        <label>Key<input value=${key} aria-describedby=${projectKeyError(error) ? 'project-key-hint project-key-error' : 'project-key-hint'}
-          aria-invalid=${projectKeyError(error) || undefined} onInput=${e => setKey(e.target.value)} /></label>
-        <small id="project-key-hint">改 key 後舊編號仍可查詢，新編號會使用新 key</small>
-        ${projectKeyError(error) && html`<p id="project-key-error" role="alert">${errorText(error)}</p>`}
+        <div>
+          <label>Key<input value=${key} aria-describedby=${projectKeyError(error) ? 'project-key-hint project-key-error' : 'project-key-hint'}
+            aria-invalid=${projectKeyError(error) || undefined} onInput=${e => setKey(e.target.value)} /></label>
+          <small id="project-key-hint">改 key 後舊編號仍可查詢，新編號會使用新 key</small>
+          ${projectKeyError(error) && html`<p id="project-key-error" role="alert">${errorText(error)}</p>`}
+        </div>
         <label>英文名稱<input value=${name} onInput=${e => setName(e.target.value)} /></label>
-        <label>中文名稱<input value=${nameZh} aria-describedby="project-name-hint"
-          onInput=${e => setNameZh(e.target.value)} /></label>
-        <small id="project-name-hint">去除頭尾空白後為 1–100 字，留空則清除</small>
-        <label class="check"><input type="checkbox" checked=${isPublic} aria-describedby="project-public-hint"
-          onChange=${e => setPublic(e.target.checked)} />公開瀏覽</label>
-        <small id="project-public-hint">任何人不用登入就能看到這個專案的票券、描述與留言</small>
+        <div>
+          <label>中文名稱<input value=${nameZh} aria-describedby="project-name-hint"
+            onInput=${e => setNameZh(e.target.value)} /></label>
+          <small id="project-name-hint">去除頭尾空白後為 1–100 字，留空則清除</small>
+        </div>
+        <div class="wide">
+          <label class="check"><input type="checkbox" checked=${isPublic} aria-describedby="project-public-hint"
+            onChange=${e => setPublic(e.target.checked)} />公開瀏覽</label>
+          <small id="project-public-hint">任何人不用登入就能看到這個專案的票券、描述與留言</small>
+        </div>
         <${ErrorMessage} error=${projectKeyError(error) ? null : error} />
         <div class="actions">
           <button type="submit" disabled=${pending || !changed}>${pending ? '儲存中…' : '儲存'}</button>
@@ -1084,6 +1090,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
     }
   }
 
+  const currentProject = project && projects?.find(p => p.key === project);
   const unknown = projects && project && !projects.some(p => p.key === project);
   return html`
     <${RequestContext.Provider} value=${request}>
@@ -1147,9 +1154,9 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
           : html`
             <div class="listhead">
               <div>
-                <h2>${project ? projectLabel(projects.find(p => p.key === project)) : '全部票券'}
-                  ${project && projects.find(p => p.key === project).public && html`<span class="badge">公開</span>`}</h2>
-                ${project && html`<button onClick=${() => setEditingProject(projects.find(p => p.key === project))}>編輯專案</button>`}
+                <h2>${project ? projectLabel(currentProject) : '全部票券'}
+                  ${project && currentProject.public && html`<span class="badge">公開</span>`}</h2>
+                ${project && html`<button onClick=${() => setEditingProject(currentProject)}>編輯專案</button>`}
                 ${!project && html`<span class="muted">跨專案檢視</span>`}
               </div>
               ${tab !== 'documents' && html`<${LabelForm} workspace=${workspace.key} onCreated=${label => setLabels([...labels,label])} />`}

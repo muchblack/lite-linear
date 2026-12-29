@@ -224,7 +224,11 @@ func (s *Service) updateProject(ctx context.Context, actor, workspace string, lo
 		return Project{}, err
 	}
 	if changed {
-		s.logger.InfoContext(ctx, "Project 已更新", "actor", actor, "entity", "project", "workspace_key", workspace, "old_key", oldKey, "key", p.Key, "name", p.Name, "name_zh", p.NameZh, "public", p.Public)
+		var loggedNameZh any
+		if p.NameZh != nil {
+			loggedNameZh = *p.NameZh
+		}
+		s.logger.InfoContext(ctx, "Project 已更新", "actor", actor, "entity", "project", "workspace_key", workspace, "old_key", oldKey, "key", p.Key, "name", p.Name, "name_zh", loggedNameZh, "public", p.Public)
 	}
 	return p, nil
 }
