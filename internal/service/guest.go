@@ -59,13 +59,14 @@ func unavailable(ctx context.Context) error {
 	return ErrNotFound
 }
 
+// Unavailable 讓 HTTP 層沿用服務的資源不可用判斷，不必自行檢查訪客身份。
+func Unavailable(ctx context.Context) error { return unavailable(ctx) }
+
 func issueListSelect(ctx context.Context) string {
 	if !guest(ctx) {
 		return issueSelect
 	}
 	// SQL 遮蔽工時、用量與不可見的父票券；日期和 JSON 欄位集合保持原樣。
-	return fmt.Sprintf(`SELECT i.id,p.workspace_id,w.key,i.project_id,p.key,i.seq,i.title,i.description,i.status,i.priority,
-		(SELECT parent.id FROM issues parent JOIN projects pp ON pp.id=parent.project_id WHERE parent.id=i.parent_id AND %s),
-		i.version,i.archived_at,i.created_at,i.updated_at,NULL,NULL,i.started_on,i.completed_on,NULL,NULL,NULL
-		FROM issues i JOIN projects p ON p.id=i.project_id JOIN workspaces w ON w.id=p.workspace_id`, visibleIssue("parent", "pp"))
+	parent := fmt.Sprintf(`(SELECT parent.id FROM issues parent JOIN projects pp ON pp.id=parent.project_id WHERE parent.id=i.parent_id AND %s)`, visibleIssue("parent", "pp"))
+	return issueSelectSQL(parent, "NULL", "NULL", "NULL", "NULL", "NULL")
 }

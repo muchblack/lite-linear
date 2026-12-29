@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -287,6 +288,40 @@ func TestGuestCursorScope(t *testing.T) {
 	expect(t, f.request("GET", "/api/workspaces/work/issues?limit=1&cursor="+cursor.(string), "", "", "Bearer api-secret", "", "", nil), 400, "INVALID_CURSOR")
 	_, fullCursor := guestRows(t, f.request("GET", "/api/workspaces/work/issues?limit=1", "", "", "Bearer api-secret", "", "", nil))
 	expect(t, guestGet(t, f, "/api/workspaces/work/issues?limit=1&cursor="+fullCursor.(string)), 400, "INVALID_CURSOR")
+}
+
+func TestGuestFullCursorDigestCompatibility(t *testing.T) {
+	f := guestFixture(t)
+	if _, err := f.db.Exec(`UPDATE issues SET priority=2 WHERE id=12`); err != nil {
+		t.Fatal(err)
+	}
+	// 固定重構前已發出的摘要；不能用被測函式重新計算預期值。
+	for _, tc := range []struct{ query, digest string }{
+		{"", "edefc778152ec2c917ce9c41c2aff5b980589644e404fef4dbe21148c5da928a"},
+		{"&query=needle", "a79ddc46ae852726c69cca9851f0f4d62e50e8185308fa8f01debde8c142ca1e"},
+		{"&query=中文", "700d0523d4cdbe955a7474dfb5ea4517d6dd9fe58b5c2603224aa0da07c829f3"},
+		{"&project_key=%20abc%20&status=todo&priority=2&label=visible&include_archived=true&query=needle", "810aa14dc97a210b1c1098371a27bf154173eccca51e385054e29d84d2bd0879"},
+	} {
+		_, next := guestRows(t, f.request("GET", "/api/workspaces/work/issues?limit=1"+tc.query, "", "", "Bearer api-secret", "", "", nil))
+		encoded, ok := next.(string)
+		if !ok {
+			t.Fatal("缺少下一頁游標", tc.query)
+		}
+		data, err := base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cursor struct {
+			Filter string `json:"f"`
+		}
+		if err := json.Unmarshal(data, &cursor); err != nil {
+			t.Fatal(err)
+		}
+		if cursor.Filter != tc.digest {
+			t.Fatalf("登入者游標摘要改變 %s: %s，預期 %s", tc.query, cursor.Filter, tc.digest)
+		}
+		expect(t, f.request("GET", "/api/workspaces/work/issues?limit=1"+tc.query+"&cursor="+encoded, "", "", "Bearer api-secret", "", "", nil), 200, "")
+	}
 }
 
 func TestGuestUnavailable(t *testing.T) {

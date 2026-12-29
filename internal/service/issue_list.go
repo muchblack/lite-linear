@@ -104,10 +104,11 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 	if err != nil {
 		return nil, nil, err
 	}
-	digest := searchFilterDigest(terms, in.ProjectKey, in.Status, in.Priority, in.Label, in.IncludeArchived)
+	filters := []any{in.ProjectKey, in.Status, in.Priority, in.Label, in.IncludeArchived}
 	if guest(ctx) {
-		digest = searchFilterDigest(terms, in.ProjectKey, in.Status, in.Priority, in.Label, in.IncludeArchived, "guest")
+		filters = append(filters, "guest")
 	}
+	digest := searchFilterDigest(terms, filters...)
 	var c issueCursor
 	if in.Cursor != nil {
 		data, err := base64.RawURLEncoding.DecodeString(*in.Cursor)
@@ -148,7 +149,7 @@ func (s *Service) ListIssues(ctx context.Context, workspace string, in ListIssue
 		where += " AND EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id=i.id AND il.label_id=?)"
 		args = append(args, id)
 	}
-	if !guest(ctx) && !in.IncludeArchived {
+	if !in.IncludeArchived {
 		where += " AND i.archived_at IS NULL"
 	}
 	if len(terms) > 0 {
