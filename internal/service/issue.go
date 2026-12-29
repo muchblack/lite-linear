@@ -82,7 +82,12 @@ func decimalID(value string) (int64, error) {
 	return id, nil
 }
 
-const issueSelect = `SELECT i.id,p.workspace_id,w.key,i.project_id,p.key,i.seq,i.title,i.description,i.status,i.priority,i.parent_id,i.version,i.archived_at,i.created_at,i.updated_at,i.estimate_hours,i.actual_hours,i.started_on,i.completed_on,i.tokens_claude,i.tokens_codex,i.tokens_agy FROM issues i JOIN projects p ON p.id=i.project_id JOIN workspaces w ON w.id=p.workspace_id`
+var issueSelect = issueSelectSQL("i.parent_id", "i.estimate_hours", "i.actual_hours", "i.tokens_claude", "i.tokens_codex", "i.tokens_agy")
+
+// 欄位順序與 JOIN 只定義一次；訪客僅替換需要遮蔽的欄位運算式。
+func issueSelectSQL(parent, estimateHours, actualHours, tokensClaude, tokensCodex, tokensAgy string) string {
+	return fmt.Sprintf(`SELECT i.id,p.workspace_id,w.key,i.project_id,p.key,i.seq,i.title,i.description,i.status,i.priority,%s,i.version,i.archived_at,i.created_at,i.updated_at,%s,%s,i.started_on,i.completed_on,%s,%s,%s FROM issues i JOIN projects p ON p.id=i.project_id JOIN workspaces w ON w.id=p.workspace_id`, parent, estimateHours, actualHours, tokensClaude, tokensCodex, tokensAgy)
+}
 
 func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	var i Issue
