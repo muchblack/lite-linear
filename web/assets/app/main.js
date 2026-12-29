@@ -457,7 +457,15 @@ function Login() {
   `;
 }
 
-function ResourceForm({ kind, resource, onCreated, onCancel }) {
+const workspaceResource = {
+  path: '/api/workspaces',
+  body: ({ key, name }) => ({ key, name }),
+  keyHint: '例如 personal，使用小寫英文字母',
+  showNameZh: false
+};
+
+// With layers the form opens as a dialog; without them it is part of the page.
+function ResourceForm({ kind, resource, onCreated, onClose, layers }) {
   const request = useContext(RequestContext);
   const [key, setKey] = useState(''),
     [name, setName] = useState(''),
@@ -474,14 +482,13 @@ function ResourceForm({ kind, resource, onCreated, onCancel }) {
       method: 'POST',
       body: JSON.stringify(resource.body({ key, name, nameZh }))
     });
+    if (result.aborted) return;
     setPending(false);
     if (result.ok) onCreated(result.data);
     else setError(result.error);
   }
 
-  return html`
-    <section class="panel resource-form">
-      <h2>建立 ${kind}</h2>
+  const form = html`
       <form onSubmit=${submit}>
         <fieldset disabled=${pending} class="formgrid">
           <label>
@@ -505,13 +512,15 @@ function ResourceForm({ kind, resource, onCreated, onCancel }) {
         <${ErrorMessage} error=${error} />
         <div class="actions">
           <button class="primary" disabled=${pending}>${pending ? '建立中…' : '建立'}</button>
-          ${onCancel && html`
-            <button type="button" disabled=${pending} onClick=${onCancel}>取消</button>
+          ${layers && html`
+            <button type="button" disabled=${pending} onClick=${() => layers.escape()}>取消</button>
           `}
         </div>
       </form>
-    </section>
   `;
+  if (!layers) return html`<section class="panel resource-form"><h2>建立 ${kind}</h2>${form}</section>`;
+  return html`<${Dialog} title=${`建立 ${kind}`} layers=${layers} close=${onClose} initialFocus="input"
+    dirty=${() => !!(key || name || nameZh)} blocked=${() => pending}>${form}<//>`;
 }
 
 function IssueForm({ workspace, project, projects, labels, onClose, onCreated, layers }) {
@@ -1005,14 +1014,15 @@ function ProjectEditDialog({ workspace, project, layers, onClose, onUpdated }) {
   <//>`;
 }
 
-function Workspace({ workspace, workspaces, project = '', reference, tab, document: documentID, onNewWorkspace }) {
+function Workspace({ workspace, workspaces, project = '', reference, tab, document: documentID, onWorkspaceCreated }) {
   const scope = useMemo(() => createRequestScope({request:api}), []);
   const request = scope.request;
   useLayoutEffect(() => () => scope.abort(), [scope]);
   const [projects, setProjects] = useState(null),
     [labels, setLabels] = useState([]),
     [error, setError] = useState(null);
-  const [newProject, setNewProject] = useState(false),
+  const [newWorkspace, setNewWorkspace] = useState(false),
+    [newProject, setNewProject] = useState(false),
     [newIssue, setNewIssue] = useState(false),
     [revision, setRevision] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -1092,7 +1102,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
             ${workspaces.map(w => html`<option value=${w.key}>${w.name} (${w.key})</option>`)}
           </select>
         </label>
-        <button onClick=${() => { if (canLeave()) onNewWorkspace(); }}>建立 Workspace</button>
+        <button onClick=${() => { if (canLeave()) setNewWorkspace(true); }}>建立 Workspace</button>
         <label>
           專案
           <select
@@ -1113,23 +1123,6 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
     <main>
       <${ErrorMessage} error=${error} />
       ${error && !projects && html`<button onClick=${load}>重試</button>`}
-      ${newProject && html`
-        <${ResourceForm}
-          kind="專案"
-          resource=${{
-            path: `/api/workspaces/${encodeURIComponent(workspace.key)}/projects`,
-            body: projectBody,
-            keyHint: '例如 WEB，使用大寫英文字母',
-            showNameZh: true
-          }}
-          onCancel=${() => setNewProject(false)}
-          onCreated=${p => {
-            setProjects([...(projects || []), p]);
-            setNewProject(false);
-            navigate(workspacePath(workspace.key, p.key));
-          }}
-        />
-      `}
       ${reference ? html`<${IssueDetail} key=${reference} workspace=${workspace.key} reference=${reference}
         labels=${labels} onLabelCreated=${label => setLabels([...labels,label])}
         layers=${layers} actions=${actions} />`
@@ -1170,6 +1163,23 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
           `}
     </main>
     <footer class="app-footer"><span>LITE LINEAR</span><span><kbd>⌘ / Ctrl K</kbd> 搜尋 <kbd>c</kbd> 建立票券 <kbd>s</kbd> 變更狀態 <kbd>Esc</kbd> 關閉</span></footer>
+    ${newWorkspace && html`<${ResourceForm} kind="Workspace" resource=${workspaceResource}
+      layers=${layers} onClose=${() => setNewWorkspace(false)}
+      onCreated=${w => { setNewWorkspace(false); onWorkspaceCreated(w); }} />`}
+    ${newProject && html`<${ResourceForm}
+      kind="專案"
+      resource=${{
+        path: `/api/workspaces/${encodeURIComponent(workspace.key)}/projects`,
+        body: projectBody,
+        keyHint: '例如 WEB，使用大寫英文字母',
+        showNameZh: true
+      }}
+      layers=${layers} onClose=${() => setNewProject(false)}
+      onCreated=${p => {
+        setProjects([...(projects || []), p]);
+        setNewProject(false);
+        navigate(workspacePath(workspace.key, p.key));
+      }} />`}
     ${newIssue && html`<${IssueForm}
       workspace=${workspace.key} project=${project} projects=${projects || []} labels=${labels}
       layers=${layers} onClose=${() => setNewIssue(false)}
@@ -1191,15 +1201,11 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
 function App() {
   const [path, setPath] = useState(location.pathname),
     [workspaces, setWorkspaces] = useState(null),
-    [error, setError] = useState(null),
-    [creating, setCreating] = useState(false);
+    [error, setError] = useState(null);
   const route = parseRoute(path);
 
   useEffect(() => {
-    const pop = () => {
-      setPath(location.pathname);
-      setCreating(false);
-    };
+    const pop = () => setPath(location.pathname);
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
@@ -1244,28 +1250,15 @@ function App() {
       </main>
     `;
   }
-  const create = html`
-    <${ResourceForm}
-      kind="Workspace"
-      resource=${{
-        path: '/api/workspaces',
-        body: ({ key, name }) => ({ key, name }),
-        keyHint: '例如 personal，使用小寫英文字母',
-        showNameZh: false
-      }}
-      onCancel=${workspaces.length ? () => setCreating(false) : null}
-      onCreated=${w => {
-        setWorkspaces([...workspaces, w]);
-        setCreating(false);
-        navigate(workspacePath(w.key));
-      }}
-    />
-  `;
+  const workspaceCreated = w => {
+    setWorkspaces([...workspaces, w]);
+    navigate(workspacePath(w.key));
+  };
   if (!workspaces.length) {
     return html`
       <main>
         <h1>開始你的第一個 Workspace</h1>
-        ${create}
+        <${ResourceForm} kind="Workspace" resource=${workspaceResource} onCreated=${workspaceCreated} />
       </main>
     `;
   }
@@ -1292,9 +1285,8 @@ function App() {
   return html`
     <${Workspace}
       key=${workspace.key} workspace=${workspace} workspaces=${workspaces}
-      project=${route.project} reference=${route.ref} tab=${route.tab} document=${route.document} onNewWorkspace=${() => setCreating(true)}
+      project=${route.project} reference=${route.ref} tab=${route.tab} document=${route.document} onWorkspaceCreated=${workspaceCreated}
     />
-    ${creating && html`<main>${create}</main>`}
   `;
 }
 
