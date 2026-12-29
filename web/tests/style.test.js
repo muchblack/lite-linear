@@ -55,3 +55,8 @@ test('AC2 self-hosted font faces and documented byte-exact font assets', () => {
     assert.ok(read('assets/vendor/VENDOR.md').includes(`${hash}  ${path}`));
   }
 });
+test('票券選擇器限制欄寬，長標題不會把候選下拉選單撐出面板', () => {
+  const picker = css.match(/\.picker\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.match(picker, /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(picker, /grid-column:\s*1\/-1/);
+});
