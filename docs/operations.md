@@ -102,7 +102,7 @@ sudo -u lite-linear /usr/local/bin/lite-linear label create --config /etc/lite-l
 
 專案建立時可用 `--name-zh` 選填中文名稱（`name_zh`），省略時儲存為 NULL。有填時去除頭尾空白後須為 1–100 個 Unicode 字元，空字串或只有空白會失敗。UI 顯示「中文名稱（KEY）」，未填則顯示「name（KEY）」。
 
-建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，以及勾選「公開瀏覽」；中文名稱輸入留空即可清除。公開專案的票券與文件分頁會在標題旁顯示「公開」。未登入訪客可唯讀瀏覽公開專案的未封存票券列表、看板、單張票券與留言，以及相關 Workspace、專案與標籤列表；歷程、文件與寫入仍須登入。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
+建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，以及勾選「公開瀏覽」；中文名稱輸入留空即可清除。公開專案的票券與文件分頁會在標題旁顯示「公開」；訪客權限與開關檢查步驟見[公開瀏覽](#公開瀏覽)。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
 
 ```sh
 curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/projects/WORK' \
@@ -118,6 +118,91 @@ REST 專案的列表、建立與 PATCH 回應均包含布林值 `public`。REST 
 改 key 後，票券會立即使用新編號，例如 `WORK-41` 改為 `TEAM-41`；舊 key 會保留為專案別名，舊票券編號仍可查詢。建立票券／文件、依專案 key 列出票券／文件，以及 PATCH 專案的 URL 也接受舊 key。別名限同一 workspace，會阻擋其他專案建立或改用該 key（409 `KEY_EXISTS`）。連續改名會保留所有舊 key；改回自己的別名時會移除該別名，並保留剛取代的 key。舊 key 的網頁專案路徑不會自動導向，全文搜尋舊編號的行為不變。
 
 MCP 可用 `save_project` 建立專案（同樣不可重用別名），或帶入 `list_projects` 回傳的數字字串 `id` 修改專案。修改時至少提供 `key`、`name`、`name_zh` 其中一項；省略的欄位維持原值，`name_zh: null` 清除中文名稱。修改 key 會保留舊 key 為別名，舊的 Issue 識別碼仍可解析。
+
+## 公開瀏覽
+
+公開瀏覽讓未登入訪客唯讀查看指定專案。開啟前，先檢查既有票券描述與留言是否含密碼、內部網址或個人資料；系統不會自動偵測或遮蔽這些內容。
+
+訪客看得到公開專案的未封存票券（列表、看板、搜尋、單張票券、描述、留言與日期）、這些票券使用的標籤，以及公開專案和所屬 Workspace。訪客看不到私人專案、封存票券、文件、活動歷程、工時、Token 用量，以及本身不可見的關聯票券、子票券與父票券；也不能匯出、使用 MCP 或執行任何寫入。
+
+### 開啟與關閉
+
+登入網頁後，進入專案頁的「編輯專案」，勾選「公開瀏覽」並儲存即可開啟；取消勾選並儲存即可關閉。也可以用 REST PATCH；以下使用已安全注入環境變數的 Token，不要把 Token 值直接寫進命令列：
+
+```sh
+curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/projects/WORK' \
+  -H "Authorization: Bearer $LITE_LINEAR_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"public":true}'
+```
+
+關閉時使用同一個 URL，將內容改為 `{"public":false}`：
+
+```sh
+curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/projects/WORK' \
+  -H "Authorization: Bearer $LITE_LINEAR_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"public":false}'
+```
+
+MCP 與 CLI 不能修改公開設定。關閉後下一次請求即生效，但無法收回已被看過、下載或複製的內容。網頁回應的 `X-Robots-Tag: noindex` 是請搜尋引擎不要索引，不是存取控制；任何知道網址的人仍能讀取公開內容。
+
+新建立的專案一律不公開；匯出 JSON 不包含公開設定，匯入也不攜帶它。`import linear` 匯入既有公開專案時會保留公開設定，匯入的未封存票券會立即公開。資料庫備份與還原會保留公開設定；還原較舊備份也會恢復當時的設定，還原後務必重新檢查公開專案。備份與還原依[資料庫備份與還原](backup-restore.md)操作。
+
+### 用未登入請求檢查
+
+先準備同一 Workspace 內一個公開專案與一個私人專案。以下 `company`、`WORK`、`PRIVATE`、`MISSING` 都是占位值，請替換；`MISSING` 必須是確定不存在的專案 key。這些請求不帶 Cookie 或 Authorization，也不使用 HEAD（訪客只放行 GET）。
+
+```sh
+base='https://lite-linear.example.com'
+workspace='company'
+public_project='WORK'
+private_project='PRIVATE'
+missing_project='MISSING'
+
+curl -sS -i "$base/api/workspaces/$workspace/issues?project_key=$public_project"
+curl -sS -i "$base/api/workspaces/$workspace/issues?project_key=$private_project"
+curl -sS -i "$base/api/workspaces/$workspace/issues?project_key=$missing_project"
+curl -sS -i -X PATCH "$base/api/workspaces/$workspace/projects/$public_project" \
+  -H 'Content-Type: application/json' -d '{"public":false}'
+```
+
+預期第一個回 200（公開專案沒有票券時仍是 200、空列表），並有 `X-Read-Only: true` 與 `Cache-Control: no-store`。私人與不存在專案都回相同的 401 `UNAUTHENTICATED`；未登入的 PATCH 也回 401、不修改設定。訪客 API 回應都有上述唯讀與禁止快取標頭。
+
+接著用網頁或前述帶 Token 的 REST 請求關閉公開，再執行：
+
+```sh
+curl -sS -i "$base/api/workspaces/$workspace/issues?project_key=$public_project"
+curl -sS -i "$base/api/workspaces/$workspace/projects"
+```
+
+原公開專案的查詢應回 401。專案列表若仍有其他公開專案則回 200、只列出那些專案；該 Workspace 完全沒有公開專案時，列表也回 401。整個服務都沒有公開專案時，未登入的 `GET /api/workspaces` 也回 401。
+
+### API 頻率限制
+
+Nginx 範本按用戶端 IP 限制所有 `/api/` 請求，包含未登入訪客、已登入使用者和 Bearer API 腳本；同一 IP 共用額度。預設平均每秒 10 次（`rate=10r/s`），可額外突發 40 次（`burst=40`），額度內立即通過（`nodelay`），超過回 429。這是代理層設定，應用程式本身沒有這項 API 限流。`/`、`/assets/` 靜態檔與 `/mcp` 不套用此限制；`/auth/login` 使用應用程式既有的登入限流。
+
+畫面只在分頁可見時輪詢，每次完成後再等 5 秒；票券列表會循序重新讀取所有已載入分頁，每頁一個請求。預設值可容納一般瀏覽與輪詢，但數十個已載入分頁、多個頁籤或同一 IP 的多位訪客仍可能碰到限制，API 腳本也會占用額度。提高 `rate` 可放寬持續流量，提高 `burst` 可容納更多瞬間請求；降低則收緊。移除 `nodelay` 會讓突發請求排隊延遲。`zone=lite_linear_api:10m` 的 10 MB 用來記錄 IP 狀態，訪客 IP 數多時可增加，減少會縮小可追蹤的 IP 數量。修改後先 `sudo nginx -t`，成功才 `sudo systemctl reload nginx`。
+
+部署後先執行上面的單次 GET，確認回 200，再於可接受短暫限流的時段從同一 IP 並行送出請求：
+
+```sh
+seq 1 100 | xargs -P 20 -I REQUEST curl -sS -o /dev/null -w '%{http_code}\n' \
+  'https://lite-linear.example.com/api/workspaces/company/issues?project_key=WORK'
+```
+
+將網址替換成已開啟公開的專案，預期快速超出額度時可看到 429，停止後等待額度恢復，再做單次 GET 應回 200。若網路較慢、請求未超過每秒 10 次，這次檢查可能沒有 429，可在維護時段增加並行數後重試。此檢查會暫時影響同 IP 的瀏覽與腳本。
+
+### 前方還有代理、CDN 或 Tunnel
+
+範本的 IP key 是 Nginx 看到的 `$remote_addr`（以 `$binary_remote_addr` 儲存）。前方若還有反向代理、CDN 或 Tunnel，這個 IP 通常是代理，因此所有訪客會共用一份額度，直到 Nginx 還原真實 IP。以同主機 cloudflared 透過 IPv4 loopback 連入 Nginx、並由 Cloudflare 提供訪客 IP 為例，在 HTTPS `server` 區塊加入：
+
+```nginx
+set_real_ip_from 127.0.0.1;
+real_ip_header CF-Connecting-IP;
+```
+
+僅信任代理實際連入的地址；若走 IPv6 loopback 才另加 `set_real_ip_from ::1;`，外部代理則填其確實受信任的來源地址或網段。不要信任所有來源，否則用戶端能偽造標頭與 IP、繞過限流。還原後仍保持範本覆寫 `X-Forwarded-For $remote_addr`，不要追加用戶端自帶的轉送鏈，信任邊界見[Nginx 與 TLS](#nginx-與-tls)。若 Tunnel 或代理直接連應用程式的 8080 埠，就會繞過這份 Nginx 範本及其限流；須讓流量經過 Nginx 才生效。
 
 ## Nginx 與 TLS
 

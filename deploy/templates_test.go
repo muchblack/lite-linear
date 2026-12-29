@@ -50,17 +50,24 @@ func TestTemplates(t *testing.T) {
 		}
 	}
 	nginx := read("nginx-lite-linear.conf")
+	require(nginx, "limit_req_zone $binary_remote_addr zone=lite_linear_api:10m rate=10r/s;")
 	require(nginx, "listen 443 ssl;", "server_name lite-linear.example.com;",
 		"ssl_certificate /etc/ssl/lite-linear.example.com/fullchain.pem;",
 		"ssl_certificate_key /etc/ssl/lite-linear.example.com/privkey.pem;")
 	if regexp.MustCompile(`\bauth_basic\b|\$proxy_add_x_forwarded_for\b`).MatchString(nginx) {
 		t.Error("forbidden proxy authentication or forwarded chain")
 	}
-	locations := regexp.MustCompile(`location\s+(?:(=)\s+)?(/\w*)\s*\{([^}]*)\}`).FindAllStringSubmatch(nginx, -1)
+	locations := regexp.MustCompile(`location\s+(?:(=)\s+)?(/[^\s{]*)\s*\{([^}]*)\}`).FindAllStringSubmatch(nginx, -1)
+	outsideAPI := nginx
 	seen := map[string]bool{}
 	for _, location := range locations {
 		body := location[3]
 		seen[location[2]] = true
+		if location[2] == "/api/" {
+			require(strings.TrimSpace(body), "limit_req zone=lite_linear_api burst=40 nodelay;", "limit_req_status 429;")
+			// 移除 API 區塊後再檢查，可抓出 server 與其他路徑誤加的限流。
+			outsideAPI = strings.Replace(outsideAPI, location[0], "", 1)
+		}
 		require(strings.TrimSpace(body), "proxy_pass http://127.0.0.1:8080;",
 			"proxy_set_header Host $host;", "proxy_set_header X-Forwarded-Proto $scheme;",
 			"proxy_set_header X-Forwarded-For $remote_addr;")
@@ -72,7 +79,10 @@ func TestTemplates(t *testing.T) {
 				`proxy_set_header Connection "";`, "proxy_read_timeout 300s;")
 		}
 	}
-	if !seen["/"] || !seen["/mcp"] {
+	if !seen["/"] || !seen["/mcp"] || !seen["/api/"] {
 		t.Fatal("missing proxy locations")
+	}
+	if regexp.MustCompile(`\blimit_req\s`).MatchString(outsideAPI) {
+		t.Error("limit_req outside /api/")
 	}
 }
