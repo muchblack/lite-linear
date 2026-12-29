@@ -90,6 +90,44 @@ func TestCreationLogs(t *testing.T) {
 	}
 }
 
+func TestProjectUpdateTextLogs(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "project.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := store.Migrate(ctx, db, store.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	svc := service.New(db, slog.New(slog.NewTextHandler(&logs, nil)))
+	if _, err := svc.CreateWorkspace(ctx, "cli", "work", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateProject(ctx, "cli", "work", "WEB", "Web", nil); err != nil {
+		t.Fatal(err)
+	}
+	name := "  收銀台 "
+	for _, tc := range []struct {
+		name *string
+		want string
+	}{
+		{&name, "name_zh=收銀台"},
+		{nil, "name_zh=<nil>"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			logs.Reset()
+			if _, err := svc.UpdateProject(ctx, "cli", "work", "WEB", service.UpdateProjectInput{NameZh: tc.name, NameZhSet: true}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(logs.String(), tc.want) || strings.Contains(logs.String(), "0x") || strings.Count(logs.String(), "Project 已更新") != 1 {
+				t.Fatalf("want %s without pointer address: %s", tc.want, logs.String())
+			}
+		})
+	}
+}
+
 func TestProjectUpdateLogs(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "project.db"))
 	if err != nil {
