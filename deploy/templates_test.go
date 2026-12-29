@@ -64,6 +64,10 @@ func TestTemplates(t *testing.T) {
 		body := location[3]
 		seen[location[2]] = true
 		if location[2] == "/api/" {
+			// 前綴匹配才能涵蓋 /api/ 下的端點，精確匹配會讓請求繞過限流。
+			if location[1] != "" {
+				t.Error("/api/ must use prefix location match: location /api/")
+			}
 			require(strings.TrimSpace(body), "limit_req zone=lite_linear_api burst=40 nodelay;", "limit_req_status 429;")
 			// 移除 API 區塊後再檢查，可抓出 server 與其他路徑誤加的限流。
 			outsideAPI = strings.Replace(outsideAPI, location[0], "", 1)
