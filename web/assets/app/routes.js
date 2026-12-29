@@ -37,3 +37,9 @@ export function workspacePath(workspace, project = '') {
 export function chooseWorkspace(workspaces, stored) {
   return workspaces.find(w => w.key === stored) ?? workspaces[0] ?? null;
 }
+
+export function readOnlyRedirect(readOnly, route, workspaces, projects) {
+  return !!(readOnly && route.workspace &&
+    (!workspaces.some(w => w.key === route.workspace) ||
+      route.project && projects && !projects.some(p => p.key === route.project)));
+}

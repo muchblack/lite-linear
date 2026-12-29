@@ -200,7 +200,7 @@ func TestWorkspaceAPI(t *testing.T) {
 		return f.request(method, "/api/workspaces", body, "", "Bearer api-secret", "", "", nil)
 	}
 	w := call("GET", "")
-	expect(t, w, 200, `{"data":[],"next_cursor":null}`)
+	expect(t, w, 200, `{"data":[],"next_cursor":null,"read_only":false}`)
 	w = call("POST", `{"key":" Personal ","name":" 個人 "}`)
 	expect(t, w, 201, `"key":"personal"`)
 	var envelope struct {

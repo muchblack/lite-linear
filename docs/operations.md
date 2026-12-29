@@ -102,7 +102,7 @@ sudo -u lite-linear /usr/local/bin/lite-linear label create --config /etc/lite-l
 
 專案建立時可用 `--name-zh` 選填中文名稱（`name_zh`），省略時儲存為 NULL。有填時去除頭尾空白後須為 1–100 個 Unicode 字元，空字串或只有空白會失敗。UI 顯示「中文名稱（KEY）」，未填則顯示「name（KEY）」。
 
-建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，以及勾選「公開瀏覽」；中文名稱輸入留空即可清除。公開專案的票券與文件分頁會在標題旁顯示「公開」。目前只儲存公開設定，未登入仍無法讀取專案資料。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
+建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，以及勾選「公開瀏覽」；中文名稱輸入留空即可清除。公開專案的票券與文件分頁會在標題旁顯示「公開」。未登入訪客可唯讀瀏覽公開專案的未封存票券列表與看板，以及相關 Workspace、專案與標籤列表；票券細節、留言、文件與寫入仍須登入。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
 
 ```sh
 curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/projects/WORK' \

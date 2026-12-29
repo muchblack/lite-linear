@@ -70,6 +70,8 @@ func (s *server) resourceError(w http.ResponseWriter, err error) {
 func resourceFailure(err error) (int, string, any) {
 	var conflict *service.ErrVersionConflict
 	switch {
+	case errors.Is(err, service.ErrGuestUnavailable):
+		return 401, "UNAUTHENTICATED", nil
 	case errors.Is(err, service.ErrCycleDetected):
 		return 409, "CYCLE_DETECTED", nil
 	case errors.As(err, &conflict):

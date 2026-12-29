@@ -1,5 +1,6 @@
 // Node 22 resolves an explicit test directory through its index module.
 import './api.test.js';
+import './read-only.test.js';
 import './projects.test.js';
 import './routes.test.js';
 import './documents.test.js';

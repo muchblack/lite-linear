@@ -1,20 +1,20 @@
-export function createStatusMenu({ workspace, list, request }) {
+export function createStatusMenu({ workspace, list, request, readOnly = false }) {
   return {
     issue: null, pending: false, error: null, conflict: false, dragging: false,
     open(issue) {
-      if (this.pending) return;
+      if (readOnly || this.pending) return;
       this.issue = issue; this.error = null; this.conflict = false;
     },
     close() { this.issue = null; },
     // Board drag-drop: same PATCH path as the dialog, but the dialog stays hidden
     // (dragging) until the request ends; a failure leaves issue set so it shows the error.
     async move(issue, status) {
-      if (this.pending) return;
+      if (readOnly || this.pending) return;
       this.open(issue); this.dragging = true;
       try { return await this.choose(status); } finally { this.dragging = false; }
     },
     async choose(status) {
-      if (this.pending || !this.issue) return;
+      if (readOnly || this.pending || !this.issue) return;
       const row = this.issue;
       if (row.status === status) { this.close(); return; }
       const generation = list.generation;

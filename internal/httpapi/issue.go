@@ -214,6 +214,10 @@ func (s *server) listIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Has("project_key") && strings.TrimSpace(in.ProjectKey) == "" || q.Has("label") && in.Label == "" {
+		if r.Context().Value(identityKey{}).(identity).guest {
+			failure(w, 401, "UNAUTHENTICATED")
+			return
+		}
 		failure(w, 404, "NOT_FOUND")
 		return
 	}
