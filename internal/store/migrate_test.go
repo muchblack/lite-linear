@@ -109,6 +109,47 @@ func TestConcurrentMigrations(t *testing.T) {
 	}
 }
 
+func TestProjectPublicMigration(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	old := fstest.MapFS{}
+	entries, err := fs.ReadDir(store.Migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() >= "0011" {
+			continue
+		}
+		body, err := fs.ReadFile(store.Migrations, "migrations/"+entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[entry.Name()] = &fstest.MapFile{Data: body}
+	}
+	if err := store.Migrate(ctx, db, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO workspaces(key,name) VALUES ('ws','Workspace'); INSERT INTO projects(id,workspace_id,key,name,name_zh,next_seq,created_at) VALUES (7,1,'AA','Original','原名',42,'2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	before := migrationRows(t, db, `SELECT id,workspace_id,key,name,name_zh,next_seq,created_at FROM projects`)
+	if err := store.Migrate(ctx, db, store.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	if after := migrationRows(t, db, `SELECT id,workspace_id,key,name,name_zh,next_seq,created_at FROM projects`); after != before {
+		t.Fatalf("project changed: %s", after)
+	}
+	if got := migrationRows(t, db, `SELECT public FROM projects`); got != `[[0]]` {
+		t.Fatal(got)
+	}
+	for _, value := range []string{"NULL", "2", "-1"} {
+		if _, err := db.Exec(`UPDATE projects SET public=` + value); err == nil {
+			t.Fatalf("accepted public=%s", value)
+		}
+	}
+}
+
 func TestIssuePausedMigration(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()

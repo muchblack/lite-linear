@@ -52,7 +52,7 @@ curl -s https://lite-linear.example.com/mcp \
 
 | 工具 | 類型 | 用途 |
 | --- | --- | --- |
-| `list_projects` | 唯讀 | 列出專案（`id`、`key`、`name`、`name_zh`） |
+| `list_projects` | 唯讀 | 列出專案（`id`、`key`、`name`、`name_zh`、`public`） |
 | `save_project` | 寫入 | 不帶 `id` 時建立專案；帶 `id` 時修改專案 |
 | `list_labels` | 唯讀 | 列出標籤（`id`、`name`） |
 | `list_issues` | 唯讀 | 列出票券，可依專案、狀態、優先度、標籤篩選，也可用關鍵字搜尋 |
@@ -73,6 +73,8 @@ curl -s https://lite-linear.example.com/mcp \
 - 優先度 `priority`：`0` 未設定、`1` 緊急、`2` 高、`3` 中、`4` 低。排序時 `0` 排最前面。
 
 ## 專案
+
+`list_projects` 與 `save_project` 回應包含布林值 `public`，新專案預設為 `false`。公開設定無法透過 MCP 修改：`save_project` 在建立與修改時都不接受 `public` 參數，傳入即失敗且不修改任何欄位。請使用「編輯專案」的「公開瀏覽」或 REST PATCH 設定；目前只儲存設定，未登入仍無法讀取專案資料。匯出 JSON 不包含此欄位，`import linear` 不讀取或改動公開設定。
 
 ```json
 // 列出

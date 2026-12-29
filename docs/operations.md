@@ -102,7 +102,7 @@ sudo -u lite-linear /usr/local/bin/lite-linear label create --config /etc/lite-l
 
 專案建立時可用 `--name-zh` 選填中文名稱（`name_zh`），省略時儲存為 NULL。有填時去除頭尾空白後須為 1–100 個 Unicode 字元，空字串或只有空白會失敗。UI 顯示「中文名稱（KEY）」，未填則顯示「name（KEY）」。
 
-建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，中文名稱輸入留空即可清除。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
+建立後可在專案頁按「編輯專案」修改 key、英文與中文名稱，以及勾選「公開瀏覽」；中文名稱輸入留空即可清除。公開專案的票券與文件分頁會在標題旁顯示「公開」。目前只儲存公開設定，未登入仍無法讀取專案資料。修改 key 後介面會切換到新 key 的專案路徑，若正在文件分頁則保留該分頁。REST 也可使用 Bearer Token 更新：
 
 ```sh
 curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/projects/WORK' \
@@ -111,7 +111,9 @@ curl --fail -X PATCH 'https://lite-linear.example.com/api/workspaces/company/pro
   -d '{"key":"TEAM","name_zh":"工作"}'
 ```
 
-此操作接受 `key`、`name`、`name_zh`，至少須提供一個欄位；未提供的欄位保留原值。`key` 必須是字串，去除頭尾空白並轉大寫後須符合 `^[A-Z][A-Z0-9]{1,9}$`，不可為 `null`。名稱字串須在去除頭尾空白後為 1–100 個 Unicode 字元；`name` 必須是字串，傳入 `{"name_zh":null}` 會清除中文名稱。多欄位一起提交時，只要任一無效就都不修改（400 `INVALID_ARGUMENT`）；未知欄位也回 400。同值提交不寫入或記錄更新日誌。
+此操作接受 `key`、`name`、`name_zh`、`public`，至少須提供一個欄位；未提供的欄位保留原值。`key` 必須是字串，去除頭尾空白並轉大寫後須符合 `^[A-Z][A-Z0-9]{1,9}$`，不可為 `null`。名稱字串須在去除頭尾空白後為 1–100 個 Unicode 字元；`name` 必須是字串，傳入 `{"name_zh":null}` 會清除中文名稱。`public` 只接受 JSON 布林值，例如 `{"public":true}`；`null`、字串、數字、物件與陣列均回 400。多欄位一起提交時，只要任一無效就都不修改（400 `INVALID_ARGUMENT`）；未知欄位也回 400。同值提交不寫入或記錄更新日誌，公開設定變更使用既有「Project 已更新」INFO 記錄，包含 actor、workspace_key、key 與新布林值 public。
+
+REST 專案的列表、建立與 PATCH 回應均包含布林值 `public`。REST POST 與 MCP `save_project` 不接受 `public`；REST、MCP、CLI 建立的專案預設不公開，沒有 CLI 公開設定旗標。MCP 可讀取但不能修改公開設定。匯出 JSON 維持原格式、不含 `public`；`import linear` 不讀取或寫入此設定，匯入既有公開專案也不會清除它。單獨改 key 保留公開值，PATCH 舊 key 別名仍可切換設定。
 
 改 key 後，票券會立即使用新編號，例如 `WORK-41` 改為 `TEAM-41`；舊 key 會保留為專案別名，舊票券編號仍可查詢。建立票券／文件、依專案 key 列出票券／文件，以及 PATCH 專案的 URL 也接受舊 key。別名限同一 workspace，會阻擋其他專案建立或改用該 key（409 `KEY_EXISTS`）。連續改名會保留所有舊 key；改回自己的別名時會移除該別名，並保留剛取代的 key。舊 key 的網頁專案路徑不會自動導向，全文搜尋舊編號的行為不變。
 
@@ -188,6 +190,8 @@ MCP endpoint 為 `https://lite-linear.example.com/mcp`，傳輸使用 Streamable
 票券狀態支援 `backlog`、`todo`、`in_progress`、`paused`（暫停）、`done`、`canceled`。`paused` 表示已開始但刻意暫停，與尚待處理的 `todo`／`backlog`、放棄工作的 `canceled` 不同；暫停保留起日且不自動填訖日，恢復進行時保留既有起日。REST 與 MCP 可建立、更新及篩選此狀態，前端操作另由 LITE-49 提供。
 
 Migration 0010 會重建 `issues` 表以加入 `paused`。部署前務必用目前版本執行手動 `backup` 與 `backup verify`（步驟見上述備份文件），驗證成功才部署；啟動後確認 `/healthz` 正常。回退舊版須連同升級前備份還原。
+
+Migration 0011 新增專案 `public` 欄位，既有專案預設不公開；遷移僅向前，回退須還原升級前備份並搭配對應版本執行檔。
 
 ```sh
 sudo -u lite-linear /usr/local/bin/lite-linear backup --config /etc/lite-linear/config.json

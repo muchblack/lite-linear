@@ -455,6 +455,70 @@ func TestMCPPaused(t *testing.T) {
 	callMCP(t, session, "list_issues", `{"workspace_key":"work","status":"paused2"}`, "INVALID_ARGUMENT")
 }
 
+func TestMCPProjectPublicDescription(t *testing.T) {
+	session := mcpSession(t, agentFixture(t))
+	tools, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range tools.Tools {
+		if tool.Name == "list_projects" && !strings.Contains(tool.Description, "public") {
+			t.Errorf("list description missing public: %s", tool.Description)
+		}
+		if tool.Name != "save_project" {
+			continue
+		}
+		found = true
+		if !strings.Contains(tool.Description, "public setting cannot be changed over MCP") {
+			t.Errorf("missing public restriction: %s", tool.Description)
+		}
+		body, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties           map[string]any
+			AdditionalProperties bool
+		}
+		if err := json.Unmarshal(body, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := schema.Properties["public"]; ok || schema.AdditionalProperties {
+			t.Fatalf("public accepted: %s", body)
+		}
+	}
+	if !found {
+		t.Fatal("save_project missing")
+	}
+}
+
+func TestMCPProjectPublicGuard(t *testing.T) {
+	f := agentFixture(t)
+	if _, err := f.db.Exec(`UPDATE projects SET public=1 WHERE key='ABC'`); err != nil {
+		t.Fatal(err)
+	}
+	session := mcpSession(t, f)
+	before := callMCP(t, session, "list_projects", `{"workspace_key":"work"}`, "")["data"].([]any)
+	id := before[0].(map[string]any)["id"].(string)
+	for _, value := range []string{"true", "false"} {
+		callMCP(t, session, "save_project", `{"workspace_key":"work","key":"NEW","name":"New","public":`+value+`}`, "INVALID_ARGUMENT")
+		callMCP(t, session, "save_project", `{"workspace_key":"work","id":"`+id+`","name":"Changed","public":`+value+`}`, "INVALID_ARGUMENT")
+	}
+	after := callMCP(t, session, "list_projects", `{"workspace_key":"work"}`, "")["data"].([]any)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("rejection changed projects: %v", after)
+	}
+}
+
+func TestMCPProjectPublicDefault(t *testing.T) {
+	session := mcpSession(t, agentFixture(t))
+	created := callMCP(t, session, "save_project", `{"workspace_key":"other","key":"NEW","name":"New"}`, "")["data"].(map[string]any)
+	if created["public"] != false {
+		t.Fatal(created)
+	}
+}
+
 func TestMCPSaveProjectCreate(t *testing.T) {
 	session := mcpSession(t, agentFixture(t))
 	created := callMCP(t, session, "save_project", `{"workspace_key":"other","key":"NEW","name":"New"}`, "")["data"].(map[string]any)

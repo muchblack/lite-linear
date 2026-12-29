@@ -13,11 +13,16 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request) {
 		Key    json.RawMessage `json:"key"`
 		Name   json.RawMessage `json:"name"`
 		NameZh json.RawMessage `json:"name_zh"`
+		Public json.RawMessage `json:"public"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
 	in := service.UpdateProjectInput{NameZhSet: len(body.NameZh) != 0}
+	if len(body.Public) != 0 && (json.Unmarshal(body.Public, &in.Public) != nil || in.Public == nil) {
+		s.resourceError(w, service.ErrInvalidArgument)
+		return
+	}
 	if len(body.Key) != 0 && (json.Unmarshal(body.Key, &in.Key) != nil || in.Key == nil) {
 		s.resourceError(w, service.ErrInvalidArgument)
 		return
@@ -47,10 +52,11 @@ type projectJSON struct {
 	Name         string  `json:"name"`
 	NameZh       *string `json:"name_zh"`
 	CreatedAt    string  `json:"created_at"`
+	Public       bool    `json:"public"`
 }
 
 func projectData(p service.Project) projectJSON {
-	return projectJSON{p.ID, p.WorkspaceID, p.WorkspaceKey, p.Key, p.Name, p.NameZh, createdAt(p.CreatedAt)}
+	return projectJSON{p.ID, p.WorkspaceID, p.WorkspaceKey, p.Key, p.Name, p.NameZh, createdAt(p.CreatedAt), p.Public}
 }
 
 func (s *server) resourceError(w http.ResponseWriter, err error) {

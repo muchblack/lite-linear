@@ -980,7 +980,8 @@ function ProjectEditDialog({ workspace, project, layers, onClose, onUpdated }) {
     [error, setError] = useState(null);
   const [name, setName] = useState(project.name);
   const [key, setKey] = useState(project.key);
-  const fields = { key, name, nameZh };
+  const [isPublic, setPublic] = useState(project.public);
+  const fields = { key, name, nameZh, public: isPublic };
   const changed = projectEditChanged(fields, project);
   return html`<${Dialog} title="編輯專案" layers=${layers} close=${onClose}
     dirty=${() => changed} blocked=${() => pending}>
@@ -1004,6 +1005,9 @@ function ProjectEditDialog({ workspace, project, layers, onClose, onUpdated }) {
         <label>中文名稱<input value=${nameZh} aria-describedby="project-name-hint"
           onInput=${e => setNameZh(e.target.value)} /></label>
         <small id="project-name-hint">去除頭尾空白後為 1–100 字，留空則清除</small>
+        <label class="check"><input type="checkbox" checked=${isPublic} aria-describedby="project-public-hint"
+          onChange=${e => setPublic(e.target.checked)} />公開瀏覽</label>
+        <small id="project-public-hint">任何人不用登入就能看到這個專案的票券、描述與留言</small>
         <${ErrorMessage} error=${projectKeyError(error) ? null : error} />
         <div class="actions">
           <button type="submit" disabled=${pending || !changed}>${pending ? '儲存中…' : '儲存'}</button>
@@ -1143,7 +1147,8 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
           : html`
             <div class="listhead">
               <div>
-                <h2>${project ? projectLabel(projects.find(p => p.key === project)) : '全部票券'}</h2>
+                <h2>${project ? projectLabel(projects.find(p => p.key === project)) : '全部票券'}
+                  ${project && projects.find(p => p.key === project).public && html`<span class="badge">公開</span>`}</h2>
                 ${project && html`<button onClick=${() => setEditingProject(projects.find(p => p.key === project))}>編輯專案</button>`}
                 ${!project && html`<span class="muted">跨專案檢視</span>`}
               </div>

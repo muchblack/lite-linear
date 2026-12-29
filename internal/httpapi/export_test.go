@@ -74,6 +74,9 @@ func TestExportProjectChinese(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := f.db.Exec(`UPDATE projects SET public=1 WHERE key=?`, key); err != nil {
+			t.Fatal(err)
+		}
 		w = f.request("GET", "/api/workspaces/work/export", "", "", "Bearer api-secret", "", "", nil)
 		expect(t, w, 200, `"export_version":1`)
 		var doc struct {

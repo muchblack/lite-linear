@@ -16,11 +16,12 @@ export function projectNameZhChanged(input, current) {
   return projectNameZhBody(input).name_zh !== (current ?? null);
 }
 
-export function projectEditBody({ key, name, nameZh }, current) {
+export function projectEditBody({ key, name, nameZh, public: isPublic }, current) {
   const body = {};
   if (key.trim().toUpperCase() !== current.key) body.key = key.trim().toUpperCase();
   if (name.trim() !== current.name) body.name = name.trim();
   if (projectNameZhChanged(nameZh, current.name_zh)) Object.assign(body, projectNameZhBody(nameZh));
+  if (isPublic !== current.public) body.public = isPublic;
   return body;
 }
 
