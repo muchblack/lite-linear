@@ -142,7 +142,7 @@ func (s *Service) GetIssueWithComments(ctx context.Context, workspace, ref strin
 func resolveIssue(ctx context.Context, q issueQuery, wid int64, ref string) (Issue, error) {
 	// 訪客與登入者共用解析流程，但查詢本身就限制可見範圍。
 	read := func(where string, args ...any) (Issue, error) {
-		i, err := scanIssue(q.QueryRowContext(ctx, issueListSelect(ctx)+where+guestIssue(ctx, "i", "p"), args...))
+		i, err := scanIssue(q.QueryRowContext(ctx, issueSelectFor(ctx)+where+guestIssue(ctx, "i", "p"), args...))
 		if errors.Is(err, ErrNotFound) {
 			err = unavailable(ctx)
 		}

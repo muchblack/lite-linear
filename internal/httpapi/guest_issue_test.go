@@ -145,7 +145,9 @@ func TestGuestIssueRead(t *testing.T) {
 	}
 }
 
-func TestGuestIssueVisibility(t *testing.T) {
+// 共用跨專案關聯與隱藏資料，讓各項可見性測試獨立執行。
+func guestIssueFixture(t *testing.T) *fixture {
+	t.Helper()
 	f := guestFixture(t)
 	for _, sql := range []string{
 		`INSERT INTO projects(id,workspace_id,key,name,public) VALUES (92,1,'SECOND','Second',1)`,
@@ -158,6 +160,11 @@ func TestGuestIssueVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return f
+}
+
+func TestGuestIssueRelationsAndParents(t *testing.T) {
+	f := guestIssueFixture(t)
 	d := guestDetail(t, f, "12")
 	for _, key := range []string{"children", "blocks", "blocked_by", "relates"} {
 		want := []string{"20"}
@@ -175,6 +182,10 @@ func TestGuestIssueVisibility(t *testing.T) {
 	if guestDetail(t, f, "14")["parent_id"] != "12" || guestDetail(t, f, "20")["parent_id"] != "12" || guestDetail(t, f, "13")["parent_id"] != nil {
 		t.Fatal("父票範圍錯誤")
 	}
+}
+
+func TestGuestIssueUnavailable(t *testing.T) {
+	f := guestIssueFixture(t)
 	base := guestGet(t, f, "/api/workspaces/work/issues/999")
 	expect(t, base, 401, "UNAUTHENTICATED")
 	for _, ref := range []string{"10", "PRIVATE-1", "oldprivate-1", "11", "ABC-1", "OLDPUBLIC-1", "21", "SECRET-1", "999", "ABC-999", "garbage", "0", "ABC-0"} {
@@ -194,6 +205,10 @@ func TestGuestIssueVisibility(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestGuestIssueAuthenticatedCompatibility(t *testing.T) {
+	f := guestIssueFixture(t)
 	cookie := f.login("secret").Result().Cookies()[0]
 	for _, ref := range []string{"12", "10", "11", "999", "garbage"} {
 		for _, suffix := range []string{"", "/comments"} {
@@ -229,28 +244,41 @@ func TestGuestIssueVisibility(t *testing.T) {
 			}
 		}
 	}
-	for _, sql := range []string{`UPDATE issues SET archived_at='2026-12-01' WHERE id=20`, `UPDATE issues SET archived_at=NULL WHERE id=20`, `UPDATE projects SET public=0 WHERE id=92`} {
-		if _, err := f.db.Exec(sql); err != nil {
-			t.Fatal(err)
-		}
-		if sql == `UPDATE issues SET archived_at=NULL WHERE id=20` {
-			continue
-		}
-		d = guestDetail(t, f, "12")
-		if len(d["blocks"].([]any)) != 0 || len(d["blocked_by"].([]any)) != 0 || len(d["children"].([]any)) != 1 || len(d["relates"].([]any)) != 1 {
-			t.Fatal(d)
-		}
+}
+
+func TestGuestIssueVisibilityChanges(t *testing.T) {
+	f := guestIssueFixture(t)
+	if _, err := f.db.Exec(`UPDATE issues SET archived_at='2026-12-01' WHERE id=20`); err != nil {
+		t.Fatal(err)
 	}
-	for _, sql := range []string{`UPDATE issues SET archived_at='2026-12-01' WHERE id=12`, `UPDATE issues SET archived_at=NULL WHERE id=12`, `UPDATE projects SET public=0 WHERE id=1`} {
-		if _, err := f.db.Exec(sql); err != nil {
-			t.Fatal(err)
-		}
-		if sql == `UPDATE issues SET archived_at=NULL WHERE id=12` {
-			guestDetail(t, f, "12")
-			continue
-		}
-		for _, suffix := range []string{"", "/comments"} {
-			expect(t, guestGet(t, f, "/api/workspaces/work/issues/12"+suffix), 401, "UNAUTHENTICATED")
-		}
+	d := guestDetail(t, f, "12")
+	if len(d["blocks"].([]any)) != 0 || len(d["blocked_by"].([]any)) != 0 || len(d["children"].([]any)) != 1 || len(d["relates"].([]any)) != 1 {
+		t.Fatal(d)
+	}
+	if _, err := f.db.Exec(`UPDATE issues SET archived_at=NULL WHERE id=20`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`UPDATE projects SET public=0 WHERE id=92`); err != nil {
+		t.Fatal(err)
+	}
+	d = guestDetail(t, f, "12")
+	if len(d["blocks"].([]any)) != 0 || len(d["blocked_by"].([]any)) != 0 || len(d["children"].([]any)) != 1 || len(d["relates"].([]any)) != 1 {
+		t.Fatal(d)
+	}
+	if _, err := f.db.Exec(`UPDATE issues SET archived_at='2026-12-01' WHERE id=12`); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "/comments"} {
+		expect(t, guestGet(t, f, "/api/workspaces/work/issues/12"+suffix), 401, "UNAUTHENTICATED")
+	}
+	if _, err := f.db.Exec(`UPDATE issues SET archived_at=NULL WHERE id=12`); err != nil {
+		t.Fatal(err)
+	}
+	guestDetail(t, f, "12")
+	if _, err := f.db.Exec(`UPDATE projects SET public=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "/comments"} {
+		expect(t, guestGet(t, f, "/api/workspaces/work/issues/12"+suffix), 401, "UNAUTHENTICATED")
 	}
 }
