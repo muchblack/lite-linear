@@ -386,6 +386,7 @@ func oauthMCPStatus(f *fixture, token string) int {
 
 func TestOAuthGrantRevocation(t *testing.T) {
 	f := oauthSetup(t, nil)
+	f.now = time.Now() // RevokeOAuthGrant uses the real clock; a fixed date would expire the grant.
 	a, b := oauthIssuePair(t, f), oauthIssuePair(t, f)
 	var id int64
 	if err := f.db.QueryRow(`SELECT g.id FROM oauth_grants g JOIN oauth_tokens a ON a.grant_id=g.grant_id WHERE a.hash=?`, fmt.Sprintf("%x", sha256.Sum256([]byte(a.Access)))).Scan(&id); err != nil {
@@ -408,6 +409,7 @@ func TestOAuthGrantRevocation(t *testing.T) {
 
 func TestOAuthGrantIDNotReused(t *testing.T) {
 	f := oauthSetup(t, nil)
+	f.now = time.Now() // RevokeOAuthGrant uses the real clock; a fixed date would expire the grant.
 	_ = oauthIssuePair(t, f)
 	_ = oauthIssuePair(t, f)
 	var revokedID int64
