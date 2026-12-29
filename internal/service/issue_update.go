@@ -270,8 +270,7 @@ func (s *Service) UpdateIssue(ctx context.Context, actor, workspace, ref string,
 		}
 		if len(changes) == 0 {
 			result = current
-			result.Comments, result.CommentsNextCursor, err = readComments(ctx, conn, wid, current.ID, 50, nil)
-			return err
+			return issueDetails(ctx, conn, &result)
 		}
 		if _, err = conn.ExecContext(ctx, `UPDATE issues SET title=?,description=?,status=?,priority=?,parent_id=?,estimate_hours=?,actual_hours=?,started_on=?,completed_on=?,tokens_claude=?,tokens_codex=?,tokens_agy=?,archived_at=CASE WHEN ? THEN COALESCE(archived_at,datetime('now')) ELSE NULL END,version=version+1,updated_at=datetime('now') WHERE id=?`, next.Title, next.Description, next.Status, next.Priority, next.ParentID, next.EstimateHours, next.ActualHours, next.StartedOn, next.CompletedOn, next.TokensClaude, next.TokensCodex, next.TokensAgy, archived, current.ID); err != nil {
 			return err

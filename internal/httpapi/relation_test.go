@@ -337,3 +337,22 @@ func TestRelationAuthOrigin(t *testing.T) {
 	}
 	relationCount(t, f, `SELECT count(*) FROM issue_relations`, 0)
 }
+
+// 送出與現況相同的值時不寫入，但回傳內容仍須與 GET 一致，不能漏掉關聯。
+func TestNoopUpdateKeepsRelations(t *testing.T) {
+	f := relationSetup(t)
+	expect(t, relationCall(f, "POST", "personal", "1", "2", "blocks"), 200, `"changed":true`)
+	expect(t, relationCall(f, "POST", "personal", "3", "1", "blocks"), 200, `"changed":true`)
+	expect(t, relationCall(f, "POST", "personal", "1", "4", "relates"), 200, `"changed":true`)
+	expect(t, issueCall(f, "PATCH", "personal", "/3", `{"version":1,"parent_id":"1"}`), 200, "")
+	want := issueData(t, issueCall(f, "GET", "personal", "/1", ""))
+	for _, key := range []string{"children", "blocks", "blocked_by", "relates"} {
+		if rows, _ := want[key].([]any); len(rows) != 1 {
+			t.Fatalf("fixture %s=%v", key, want[key])
+		}
+	}
+	got := issueData(t, issueCall(f, "PATCH", "personal", "/1", `{"version":1,"title":"issue"}`))
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("no-op update\n got=%v\nwant=%v", got, want)
+	}
+}
