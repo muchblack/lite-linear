@@ -39,7 +39,8 @@ func TestProjectChineseCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got *string
-		err = db.QueryRow(`SELECT name_zh FROM projects WHERE key=?`, key).Scan(&got)
+		var public bool
+		err = db.QueryRow(`SELECT name_zh,public FROM projects WHERE key=?`, key).Scan(&got, &public)
 		db.Close()
 		if !tc.valid {
 			if err != sql.ErrNoRows {
@@ -49,6 +50,9 @@ func TestProjectChineseCLI(t *testing.T) {
 		}
 		if err != nil {
 			t.Fatal(err)
+		}
+		if public {
+			t.Fatal("CLI created a public project")
 		}
 		if (got == nil) != (tc.value == nil) || got != nil && *got != strings.TrimSpace(*tc.value) {
 			t.Fatalf("stored: %v", got)

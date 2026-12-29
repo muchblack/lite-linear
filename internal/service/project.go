@@ -20,6 +20,7 @@ type Project struct {
 	ID, WorkspaceID                    int64
 	WorkspaceKey, Key, Name, CreatedAt string
 	NameZh                             *string
+	Public                             bool
 }
 
 func workspaceID(ctx context.Context, q interface {
@@ -109,6 +110,7 @@ func (s *Service) CreateProject(ctx context.Context, actor, workspace, key, name
 }
 
 type UpdateProjectInput struct {
+	Public    *bool
 	Key       *string
 	Name      *string
 	NameZh    *string
@@ -132,8 +134,8 @@ func (s *Service) UpdateProjectByID(ctx context.Context, actor, workspace, id st
 }
 
 func (s *Service) updateProject(ctx context.Context, actor, workspace string, locate func(context.Context, *sql.Conn, int64) (int64, error), in UpdateProjectInput) (Project, error) {
-	if in.Key == nil && in.Name == nil && !in.NameZhSet {
-		return Project{}, fmt.Errorf("%w: at least one of key, name or name_zh is required", ErrInvalidArgument)
+	if in.Key == nil && in.Name == nil && !in.NameZhSet && in.Public == nil {
+		return Project{}, fmt.Errorf("%w: at least one of key, name, name_zh or public is required", ErrInvalidArgument)
 	}
 	if in.Key != nil {
 		key := strings.ToUpper(strings.TrimSpace(*in.Key))
@@ -166,7 +168,7 @@ func (s *Service) updateProject(ctx context.Context, actor, workspace string, lo
 		if err != nil {
 			return err
 		}
-		err = conn.QueryRowContext(ctx, `SELECT key,name,created_at,name_zh FROM projects WHERE id=? AND workspace_id=?`, p.ID, p.WorkspaceID).Scan(&p.Key, &p.Name, &p.CreatedAt, &p.NameZh)
+		err = conn.QueryRowContext(ctx, `SELECT key,name,created_at,name_zh,public FROM projects WHERE id=? AND workspace_id=?`, p.ID, p.WorkspaceID).Scan(&p.Key, &p.Name, &p.CreatedAt, &p.NameZh, &p.Public)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -186,7 +188,11 @@ func (s *Service) updateProject(ctx context.Context, actor, workspace string, lo
 		if !in.NameZhSet {
 			nextNameZh = p.NameZh
 		}
-		if p.Key == nextKey && p.Name == name && equalPtr(p.NameZh, nextNameZh) {
+		nextPublic := p.Public
+		if in.Public != nil {
+			nextPublic = *in.Public
+		}
+		if p.Key == nextKey && p.Name == name && equalPtr(p.NameZh, nextNameZh) && p.Public == nextPublic {
 			return nil
 		}
 		if p.Key != nextKey {
@@ -204,11 +210,12 @@ func (s *Service) updateProject(ctx context.Context, actor, workspace string, lo
 				return err
 			}
 		}
-		_, err = conn.ExecContext(ctx, `UPDATE projects SET key=?,name=?,name_zh=? WHERE id=?`, nextKey, name, nextNameZh, p.ID)
+		_, err = conn.ExecContext(ctx, `UPDATE projects SET key=?,name=?,name_zh=?,public=? WHERE id=?`, nextKey, name, nextNameZh, nextPublic, p.ID)
 		if err == nil {
 			p.Key = nextKey
 			p.Name = name
 			p.NameZh = nextNameZh
+			p.Public = nextPublic
 			changed = true
 		}
 		return err
@@ -217,7 +224,7 @@ func (s *Service) updateProject(ctx context.Context, actor, workspace string, lo
 		return Project{}, err
 	}
 	if changed {
-		s.logger.InfoContext(ctx, "Project 已更新", "actor", actor, "entity", "project", "workspace_key", workspace, "old_key", oldKey, "key", p.Key, "name", p.Name, "name_zh", p.NameZh)
+		s.logger.InfoContext(ctx, "Project 已更新", "actor", actor, "entity", "project", "workspace_key", workspace, "old_key", oldKey, "key", p.Key, "name", p.Name, "name_zh", p.NameZh, "public", p.Public)
 	}
 	return p, nil
 }
@@ -227,7 +234,7 @@ func (s *Service) ListProjects(ctx context.Context, workspace string) ([]Project
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at,name_zh FROM projects WHERE workspace_id = ? ORDER BY key", id)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,key,name,created_at,name_zh,public FROM projects WHERE workspace_id = ? ORDER BY key", id)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +242,7 @@ func (s *Service) ListProjects(ctx context.Context, workspace string) ([]Project
 	projects := make([]Project, 0)
 	for rows.Next() {
 		p := Project{WorkspaceID: id, WorkspaceKey: workspace}
-		if err := rows.Scan(&p.ID, &p.Key, &p.Name, &p.CreatedAt, &p.NameZh); err != nil {
+		if err := rows.Scan(&p.ID, &p.Key, &p.Name, &p.CreatedAt, &p.NameZh, &p.Public); err != nil {
 			return nil, err
 		}
 		projects = append(projects, p)

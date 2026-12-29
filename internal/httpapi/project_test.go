@@ -9,6 +9,97 @@ import (
 	"time"
 )
 
+func TestProjectPublicAPI(t *testing.T) {
+	f := setup(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		return f.request(method, path, body, "", "Bearer api-secret", "", "", nil)
+	}
+	expect(t, request("POST", "/api/workspaces", `{"key":"work","name":"Work"}`), 201, "")
+	path := "/api/workspaces/work/projects"
+	expect(t, request("POST", path, `{"key":"AA","name":"Original"}`), 201, `"public":false`)
+	expect(t, request("GET", path, ""), 200, `"public":false`)
+	expect(t, request("PATCH", path+"/AA", `{"public":true}`), 200, `"public":true`)
+	expect(t, request("PATCH", path+"/AA", `{"key":"BB"}`), 200, `"public":true`)
+	for _, value := range []string{"null", `"true"`, "0", "1", "{}", "[]"} {
+		for _, extra := range []string{"", `,"name":"Changed","key":"CC","name_zh":"新"`} {
+			expect(t, request("PATCH", path+"/AA", `{"public":`+value+extra+`}`), 400, "INVALID_ARGUMENT")
+		}
+	}
+	for _, extra := range []string{`"name":" "`, `"key":"!"`, `"name_zh":" "`, `"name":null`} {
+		expect(t, request("PATCH", path+"/AA", `{"public":false,`+extra+`}`), 400, "INVALID_ARGUMENT")
+	}
+	var key, name string
+	var zh any
+	var public bool
+	if err := f.db.QueryRow(`SELECT key,name,name_zh,public FROM projects`).Scan(&key, &name, &zh, &public); err != nil || key != "BB" || name != "Original" || zh != nil || !public {
+		t.Fatalf("invalid PATCH changed fields: %s %s %v %v %v", key, name, zh, public, err)
+	}
+	expect(t, request("GET", path, ""), 200, `"public":true`)
+	expect(t, request("PATCH", path+"/AA", `{"public":false,"name":"New"}`), 200, `"public":false`)
+	expect(t, request("PATCH", path+"/AA", `{"public":true}`), 200, `"public":true`)
+}
+
+func TestProjectPublicCreateGuard(t *testing.T) {
+	f := agentFixture(t)
+	for _, value := range []string{"true", "false"} {
+		expect(t, f.request("POST", "/api/workspaces/work/projects", `{"key":"NEW","name":"New","public":`+value+`}`, "", "Bearer api-secret", "", "", nil), 400, "INVALID_ARGUMENT")
+	}
+	var count int
+	if err := f.db.QueryRow(`SELECT count(*) FROM projects WHERE key='NEW'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("created: %d %v", count, err)
+	}
+}
+
+func TestProjectPublicNoop(t *testing.T) {
+	f := setup(t)
+	request := func(body string) *httptest.ResponseRecorder {
+		return f.request("PATCH", "/api/workspaces/work/projects/AA", body, "", "Bearer api-secret", "", "", nil)
+	}
+	expect(t, f.request("POST", "/api/workspaces", `{"key":"work","name":"Work"}`, "", "Bearer api-secret", "", "", nil), 201, "")
+	expect(t, f.request("POST", "/api/workspaces/work/projects", `{"key":"AA","name":"Original"}`, "", "Bearer api-secret", "", "", nil), 201, "")
+	f.log.Reset()
+	expect(t, request(`{"public":true}`), 200, `"public":true`)
+	for _, text := range []string{"level=INFO", "Project 已更新", "actor=mcp:ci", "workspace_key=work", "key=AA", "public=true"} {
+		if !strings.Contains(f.log.String(), text) {
+			t.Fatalf("log missing %s: %s", text, f.log.String())
+		}
+	}
+	if strings.Count(f.log.String(), "Project 已更新") != 1 {
+		t.Fatal(f.log.String())
+	}
+	f.log.Reset()
+	if _, err := f.db.Exec(`CREATE TRIGGER reject_public_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(FAIL, 'unexpected UPDATE'); END`); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, request(`{"public":true}`), 200, `"public":true`)
+	if f.log.Len() != 0 {
+		t.Fatalf("same-value PATCH logged: %s", f.log.String())
+	}
+	if _, err := f.db.Exec(`DROP TRIGGER reject_public_update`); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, request(`{"public":false}`), 200, `"public":false`)
+	if strings.Count(f.log.String(), "Project 已更新") != 1 || !strings.Contains(f.log.String(), "public=false") {
+		t.Fatal(f.log.String())
+	}
+}
+
+func TestProjectPublicAuthGuard(t *testing.T) {
+	f := agentFixture(t)
+	expect(t, f.request("POST", "/api/workspaces/work/issues", `{"project_key":"ABC","title":"Private issue"}`, "", "Bearer api-secret", "", "", nil), 201, "")
+	expect(t, f.request("POST", "/api/workspaces/work/issues/ABC-1/comments", `{"body":"Private comment"}`, "", "Bearer api-secret", "", "", nil), 201, "")
+	expect(t, f.request("POST", "/api/workspaces/work/documents", `{"project_key":"ABC","title":"Private document"}`, "", "Bearer api-secret", "", "", nil), 201, "")
+	if _, err := f.db.Exec(`UPDATE projects SET public=1`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/workspaces", "/api/workspaces/work/projects", "/api/workspaces/work/labels", "/api/workspaces/work/issues", "/api/workspaces/work/issues/ABC-1", "/api/workspaces/work/issues/ABC-1/comments", "/api/workspaces/work/issues/ABC-1/activity", "/api/workspaces/work/documents", "/api/workspaces/work/export", "/api/me", "/mcp"} {
+		expect(t, f.request("GET", path, "", "", "", "", "", nil), 401, "UNAUTHENTICATED")
+	}
+	expect(t, f.request("PATCH", "/api/workspaces/work/projects/ABC", `{"public":false}`, "", "", "", "", nil), 401, "UNAUTHENTICATED")
+	expect(t, f.request("GET", "/api/workspaces/work/documents/1", "", "", "", "", "", nil), 401, "UNAUTHENTICATED")
+	expect(t, f.request("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "", "", "", "", nil), 401, "UNAUTHENTICATED")
+}
+
 func TestProjectAPI(t *testing.T) {
 	f := setup(t)
 	for _, workspace := range []string{"personal", "company"} {
@@ -19,16 +110,16 @@ func TestProjectAPI(t *testing.T) {
 			w := f.request("POST", path, fmt.Sprintf(`{"key":%q,"name":" 網站 "}`, key), "", "Bearer api-secret", "", "", nil)
 			expect(t, w, 201, `"name":"網站"`)
 			var result struct {
-				Data map[string]string `json:"data"`
+				Data map[string]any `json:"data"`
 			}
 			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
 			d := result.Data
-			if len(d) != 7 || d["id"] == "" || d["workspace_id"] == "" || d["workspace_key"] != workspace || d["key"] != strings.ToUpper(strings.TrimSpace(key)) {
+			if len(d) != 8 || d["public"] != false || d["id"] == "" || d["workspace_id"] == "" || d["workspace_key"] != workspace || d["key"] != strings.ToUpper(strings.TrimSpace(key)) {
 				t.Fatalf("project shape: %s", w.Body.String())
 			}
-			if stamp, err := time.Parse("2006-01-02T15:04:05Z", d["created_at"]); err != nil || stamp.IsZero() {
+			if stamp, err := time.Parse("2006-01-02T15:04:05Z", d["created_at"].(string)); err != nil || stamp.IsZero() {
 				t.Fatalf("timestamp: %s", w.Body.String())
 			}
 		}
@@ -36,7 +127,7 @@ func TestProjectAPI(t *testing.T) {
 		w := f.request("GET", path, "", "", "Bearer api-secret", "", "", nil)
 		expect(t, w, 200, `"next_cursor":null`)
 		var list struct {
-			Data []map[string]string `json:"data"`
+			Data []map[string]any `json:"data"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 			t.Fatal(err)

@@ -51,7 +51,7 @@ func TestImportLinearEndToEnd(t *testing.T) {
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		q := req.Query
-		body := `{"data":{"projects":{"nodes":[{"id":"p","name":"Source"}],"pageInfo":{"hasNextPage":false}}}}`
+		body := fmt.Sprintf(`{"data":{"projects":{"nodes":[{"id":"p","name":"Source","public":%t}],"pageInfo":{"hasNextPage":false}}}}`, broken)
 		if strings.Contains(q, "query Issues") {
 			nodes := []map[string]any{}
 			states := []string{"backlog", "unstarted", "started", "completed", "canceled", "triage"}
@@ -104,10 +104,20 @@ func TestImportLinearEndToEnd(t *testing.T) {
 		t.Fatalf("first run %d %s %s", code, &out, &stderr)
 	}
 	broken = false
+	var public bool
+	if err := db.QueryRow(`SELECT public FROM projects WHERE key='PR'`).Scan(&public); err != nil || public {
+		t.Fatalf("import made project public: %v %v", public, err)
+	}
+	if _, err := db.Exec(`UPDATE projects SET public=1 WHERE key='PR'`); err != nil {
+		t.Fatal(err)
+	}
 	if code := call(); code != 0 || !strings.Contains(out.String(), "imported: 1") || !strings.Contains(out.String(), "already imported") {
 		t.Fatalf("recovery %d %s %s", code, &out, &stderr)
 	}
 	var activity, next int
+	if err := db.QueryRow(`SELECT public FROM projects WHERE key='PR'`).Scan(&public); err != nil || !public {
+		t.Fatalf("import cleared public setting: %v %v", public, err)
+	}
 	db.QueryRow("SELECT count(*) FROM activity").Scan(&activity)
 	db.QueryRow("SELECT next_seq FROM projects").Scan(&next)
 	if code := call(); code != 0 || !strings.Contains(out.String(), "imported: 0") {

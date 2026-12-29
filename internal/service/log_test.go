@@ -122,7 +122,7 @@ func TestProjectUpdateLogs(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &record); err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]any{"level": "INFO", "msg": "Project 已更新", "actor": "mcp:bot", "entity": "project", "workspace_key": "work", "key": "WEB", "name": "New Web", "name_zh": "收銀台"} {
+	for key, want := range map[string]any{"level": "INFO", "msg": "Project 已更新", "actor": "mcp:bot", "entity": "project", "workspace_key": "work", "key": "WEB", "name": "New Web", "name_zh": "收銀台", "public": false} {
 		if record[key] != want {
 			t.Fatalf("%s=%v want %v", key, record[key], want)
 		}

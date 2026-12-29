@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 import * as projectHelpers from '../assets/app/projects.js';
 const { projectLabel, projectBody, projectNameZhBody, projectNameZhChanged, replaceProject } = projectHelpers;
 
+test('public checkbox changes only public and restores clean state', () => {
+  for (const isPublic of [false, true]) {
+    const current = { key: 'WEB', name: 'Web', name_zh: null, public: isPublic };
+    const fields = { key: 'WEB', name: 'Web', nameZh: '', public: !isPublic };
+    assert.deepEqual(projectHelpers.projectEditBody(fields, current), { public: !isPublic });
+    assert.equal(projectHelpers.projectEditChanged(fields, current), true);
+    fields.public = isPublic;
+    assert.deepEqual(projectHelpers.projectEditBody(fields, current), {});
+    assert.equal(projectHelpers.projectEditChanged(fields, current), false);
+    fields.name = 'New';
+    fields.public = !isPublic;
+    assert.deepEqual(projectHelpers.projectEditBody(fields, current), { name: 'New', public: !isPublic });
+  }
+});
+
 test('project edit body and dirty state use only changed trimmed values', () => {
   assert.equal(typeof projectHelpers.projectEditBody, 'function');
   assert.equal(typeof projectHelpers.projectEditChanged, 'function');
