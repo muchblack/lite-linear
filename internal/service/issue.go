@@ -98,7 +98,8 @@ func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	return i, err
 }
 func issueLabels(ctx context.Context, q issueQuery, i *Issue) error {
-	rows, err := q.QueryContext(ctx, `SELECT l.id,l.workspace_id,l.name,l.color FROM labels l JOIN issue_labels il ON il.label_id=l.id WHERE il.issue_id=? ORDER BY l.name`, i.ID)
+	// 每次讀標籤都重查票券可見性，避免只依賴先前的詳情查詢。
+	rows, err := q.QueryContext(ctx, `SELECT l.id,l.workspace_id,l.name,l.color FROM labels l JOIN issue_labels il ON il.label_id=l.id JOIN issues i ON i.id=il.issue_id JOIN projects p ON p.id=i.project_id WHERE il.issue_id=?`+guestIssue(ctx, "i", "p")+` ORDER BY l.name`, i.ID)
 	if err != nil {
 		return err
 	}
@@ -139,19 +140,27 @@ func (s *Service) GetIssueWithComments(ctx context.Context, workspace, ref strin
 	return i, err
 }
 func resolveIssue(ctx context.Context, q issueQuery, wid int64, ref string) (Issue, error) {
+	// 訪客與登入者共用解析流程，但查詢本身就限制可見範圍。
+	read := func(where string, args ...any) (Issue, error) {
+		i, err := scanIssue(q.QueryRowContext(ctx, issueListSelect(ctx)+where+guestIssue(ctx, "i", "p"), args...))
+		if errors.Is(err, ErrNotFound) {
+			err = unavailable(ctx)
+		}
+		return i, err
+	}
 	if id, err := decimalID(ref); err == nil {
-		return scanIssue(q.QueryRowContext(ctx, issueSelect+" WHERE p.workspace_id=? AND i.id=?", wid, id))
+		return read(" WHERE p.workspace_id=? AND i.id=?", wid, id)
 	}
 	key, seq, ok := strings.Cut(strings.ToUpper(ref), "-")
 	n, err := decimalID(seq)
 	if !ok || !projectKey.MatchString(key) || err != nil {
-		return Issue{}, ErrNotFound
+		return Issue{}, unavailable(ctx)
 	}
 	pid, err := projectIDByKey(ctx, q, wid, key)
 	if err != nil {
 		return Issue{}, err
 	}
-	return scanIssue(q.QueryRowContext(ctx, issueSelect+" WHERE p.workspace_id=? AND i.project_id=? AND i.seq=?", wid, pid, n))
+	return read(" WHERE p.workspace_id=? AND i.project_id=? AND i.seq=?", wid, pid, n)
 }
 func issueDetails(ctx context.Context, q issueQuery, i *Issue) error {
 	return issueDetailsPage(ctx, q, i, 50, nil)

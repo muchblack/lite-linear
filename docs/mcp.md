@@ -74,7 +74,7 @@ curl -s https://lite-linear.example.com/mcp \
 
 ## 專案
 
-`list_projects` 與 `save_project` 回應包含布林值 `public`，新專案預設為 `false`。公開設定無法透過 MCP 修改：`save_project` 在建立與修改時都不接受 `public` 參數，傳入即失敗且不修改任何欄位。請使用「編輯專案」的「公開瀏覽」或 REST PATCH 設定；未登入訪客可透過網頁與四個 REST 列表 API 唯讀瀏覽公開專案的未封存票券、相關 Workspace、專案與標籤，MCP 仍須 Bearer 認證。匯出 JSON 不包含此欄位，`import linear` 不讀取或改動公開設定。
+`list_projects` 與 `save_project` 回應包含布林值 `public`，新專案預設為 `false`。公開設定無法透過 MCP 修改：`save_project` 在建立與修改時都不接受 `public` 參數，傳入即失敗且不修改任何欄位。請使用「編輯專案」的「公開瀏覽」或 REST PATCH 設定；未登入訪客可透過網頁與六個 REST GET API 唯讀瀏覽公開專案的未封存票券列表、單張票券與留言，以及相關 Workspace、專案與標籤，MCP 仍須 Bearer 認證。匯出 JSON 不包含此欄位，`import linear` 不讀取或改動公開設定。
 
 ```json
 // 列出

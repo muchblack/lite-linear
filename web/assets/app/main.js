@@ -193,6 +193,7 @@ function IssueText({ workspace, detail: d, run, update, layers }) {
       建立：<time dateTime=${i.created_at}>${issueTime(i.created_at)}</time> ·
       更新：<time dateTime=${i.updated_at}>${issueTime(i.updated_at)}</time>
     </p>
+    ${d.readOnly && html`<p>開始日期：${i.started_on || '無'} · 完成日期：${i.completed_on || '無'}</p>`}
     <${Markdown} source=${i.description} />
     <${ErrorMessage} error=${d.error} />
     ${d.remoteUpdated && (d.draft || Object.keys(d.attempt).length) && html`<p role="status" class="panel">
@@ -215,7 +216,7 @@ function IssueText({ workspace, detail: d, run, update, layers }) {
         <button type="button" disabled=${d.pending}
           onClick=${() => layers.escape()}>取消編輯</button>
       </div>
-    </form>` : html`<button disabled=${d.pending}
+    </form>` : !d.readOnly && html`<button disabled=${d.pending}
       onClick=${() => { d.edit(); update(); }}>編輯標題與描述</button>`}
   </section>`;
 }
@@ -285,11 +286,11 @@ function IssueRelations({ workspace, detail: d, run }) {
       <h3>${name}</h3>
       <ul>${d.issue[kind].map(row => html`<li key=${row.id}>
         <${IssueSummary} workspace=${workspace} issue=${row} />
-        <button disabled=${d.pending} onClick=${() => run(() => d.relation(kind, row.id, true))}>
-          移除${name} ${row.identifier}</button>
+        ${!d.readOnly && html`<button disabled=${d.pending} onClick=${() => run(() => d.relation(kind, row.id, true))}>
+          移除${name} ${row.identifier}</button>`}
       </li>`)}</ul>
       ${!d.issue[kind].length && html`<p class="muted">無</p>`}`)}
-    <form onSubmit=${async e => {
+    ${!d.readOnly && html`<form onSubmit=${async e => {
       e.preventDefault();
       const result = await run(() => d.relation(relationType, target.id));
       if (result?.ok) setTarget(null);
@@ -304,20 +305,21 @@ function IssueRelations({ workspace, detail: d, run }) {
       </fieldset>
       <p>關聯目標：${target ? `${target.identifier} ${target.title}` : '尚未選擇'}</p>
       <button disabled=${d.pending || !target}>新增關聯</button>
-    </form>
+    </form>`}
   </section>`;
 }
 
 function IssueComments({ detail: d, run }) {
   const [comment, setComment] = useState('');
   return html`<section class="panel" aria-label="留言"><h2>留言</h2>
+    ${d.readOnly && !d.comments.rows.length && html`<p class="muted">沒有留言</p>`}
     ${d.comments.rows.map(c => html`<section class="comment" key=${c.id}>
       <p class="muted">${c.author} · ${issueTime(c.created_at)}</p>
       <${Markdown} source=${c.body} />
     </section>`)}
     ${d.comments.hasMore && html`<button disabled=${d.pending || d.pagePending}
       onClick=${() => run(() => d.more('comments'))}>載入更多留言</button>`}
-    <form onSubmit=${async e => {
+    ${!d.readOnly && html`<form onSubmit=${async e => {
       e.preventDefault();
       const result = await run(() => d.comment(comment));
       if (result?.ok) { d.commentDraft = ''; setComment(''); }
@@ -325,7 +327,7 @@ function IssueComments({ detail: d, run }) {
       <label>新增留言<textarea required disabled=${d.pending} value=${comment}
         onInput=${e => { d.commentDraft = e.target.value; setComment(e.target.value); }} /></label>
       <button disabled=${d.pending || !comment.trim()}>送出留言</button>
-    </form>
+    </form>`}
   </section>`;
 }
 
@@ -343,13 +345,13 @@ function IssueActivity({ detail: d, run }) {
   </section>`;
 }
 
-function IssueDetail({ workspace, reference, labels, onLabelCreated, layers, actions }) {
+function IssueDetail({ workspace, reference, labels, onLabelCreated, layers, actions, readOnly }) {
   const request = useContext(RequestContext);
   const [, redraw] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
   const [statusError, setStatusError] = useState(null);
-  const d = useMemo(() => createDetail({ workspace, ref: reference, request }),
-    [workspace, reference]);
+  const d = useMemo(() => createDetail({ workspace, ref: reference, request, readOnly }),
+    [workspace, reference, readOnly]);
   const update = () => redraw(v => v + 1);
   const run = async action => {
     const promise = action();
@@ -366,7 +368,7 @@ function IssueDetail({ workspace, reference, labels, onLabelCreated, layers, act
   const openStatus = () => { setStatusError(null); setStatusOpen(true); };
   useLayoutEffect(() => {
     actions.detail = d;
-    actions.status = () => { if (d.issue && !d.pending) openStatus(); };
+    actions.status = () => { if (!d.readOnly && d.issue && !d.pending) openStatus(); };
     return () => { actions.status = null; actions.detail = null; };
   }, [d]);
   const i = d.issue;
@@ -382,9 +384,9 @@ function IssueDetail({ workspace, reference, labels, onLabelCreated, layers, act
   return html`<article aria-label="票券詳情" aria-busy=${d.pending}>
     <div class="detail-navigation">
     <a href=${back} onClick=${e => { e.preventDefault(); navigate(back); }}>返回清單</a>
-    <button disabled=${d.pending} onClick=${openStatus}>變更狀態</button>
+    ${!readOnly && html`<button disabled=${d.pending} onClick=${openStatus}>變更狀態</button>`}
     </div>
-    <div class="detail-grid"><div class="detail-content">
+    <div class=${readOnly ? '' : 'detail-grid'}><div class="detail-content">
     <${IssueText} workspace=${workspace} detail=${d} run=${run} update=${update} layers=${layers} />
     <section class="panel"><h2>直屬子票券</h2>
       <ul>${i.children.map(row => html`<li key=${row.id}>
@@ -394,12 +396,12 @@ function IssueDetail({ workspace, reference, labels, onLabelCreated, layers, act
     </section>
     <${IssueRelations} workspace=${workspace} detail=${d} run=${run} />
     <${IssueComments} detail=${d} run=${run} />
-    <${IssueActivity} detail=${d} run=${run} />
-    </div><aside class="properties">
+    ${!readOnly && html`<${IssueActivity} detail=${d} run=${run} />`}
+    </div>${!readOnly && html`<aside class="properties">
       <${IssueSettings} detail=${d} labels=${labels} run=${run} update=${update} />
       <${LabelForm} workspace=${workspace} onCreated=${onLabelCreated} />
-    </aside></div>
-    ${statusOpen && html`<${StatusDialog} issue=${i} layers=${layers} pending=${d.pending}
+    </aside>`}</div>
+    ${!readOnly && statusOpen && html`<${StatusDialog} issue=${i} layers=${layers} pending=${d.pending}
       error=${statusError} conflict=${statusError?.code === 'VERSION_CONFLICT'} close=${() => setStatusOpen(false)}
       reload=${async () => {
         const result = await run(() => d.reload());
@@ -1140,7 +1142,7 @@ function Workspace({ workspace, workspaces, project = '', reference, tab, docume
       ${error && !projects && html`<button onClick=${load}>重試</button>`}
       ${reference ? html`<${IssueDetail} key=${reference} workspace=${workspace.key} reference=${reference}
         labels=${labels} onLabelCreated=${label => setLabels([...labels,label])}
-        layers=${layers} actions=${actions} />`
+        layers=${layers} actions=${actions} readOnly=${readOnly} />`
         : documentID ? html`<${DocumentReading} key=${documentID} workspace=${workspace.key} id=${documentID} layers=${layers} />`
         : projects === null
         ? !error && html`<p role="status">載入中…</p>`

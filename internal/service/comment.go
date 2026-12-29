@@ -89,7 +89,7 @@ func historyPage[T any](ctx context.Context, q issueQuery, kind string, wid, id 
 
 func readComments(ctx context.Context, q issueQuery, wid, id int64, limit int, cursor *string) ([]Comment, *string, error) {
 	return historyPage(ctx, q, "comments", wid, id, limit, cursor, false,
-		`SELECT id,issue_id,author,body,created_at FROM comments WHERE issue_id=? AND id>? ORDER BY id LIMIT ?`,
+		`SELECT c.id,c.issue_id,c.author,c.body,c.created_at FROM comments c JOIN issues i ON i.id=c.issue_id JOIN projects p ON p.id=i.project_id WHERE c.issue_id=? AND c.id>?`+guestIssue(ctx, "i", "p")+` ORDER BY c.id LIMIT ?`,
 		func(rows *sql.Rows) (Comment, int64, error) {
 			var c Comment
 			err := rows.Scan(&c.ID, &c.IssueID, &c.Author, &c.Body, &c.CreatedAt)

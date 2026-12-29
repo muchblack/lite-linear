@@ -36,7 +36,7 @@ func issueRelations(ctx context.Context, q issueQuery, i *Issue) error {
 }
 
 func readSummaries(ctx context.Context, q issueQuery, target *[]IssueSummary, where string, args ...any) error {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,p.key,i.seq,i.title,i.status,i.archived_at FROM issues i JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND `+where+` ORDER BY i.id`, args...)
+	rows, err := q.QueryContext(ctx, `SELECT i.id,p.key,i.seq,i.title,i.status,i.archived_at FROM issues i JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND `+where+guestIssue(ctx, "i", "p")+` ORDER BY i.id`, args...)
 	if err != nil {
 		return err
 	}
