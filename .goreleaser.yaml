@@ -15,7 +15,10 @@ archives:
     files:
       - LICENSE
       - README.md
-      - deploy/*
+      # 逐一列出副檔名，避免把 deploy/ 裡的 Go 測試檔一起打包
+      - deploy/*.json
+      - deploy/*.service
+      - deploy/*.conf
       - docs/*
 
 checksum:
